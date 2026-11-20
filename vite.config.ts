@@ -23,6 +23,8 @@ export default defineConfig({
       '/api/local': 'http://127.0.0.1:8787',
       // Real numbers from Facebook and YouTube, only when VITE_REAL_ANALYTICS=true.
       '/api/analytics': 'http://127.0.0.1:8787',
+      // How to connect Claude (MCP), read from the server.
+      '/api/claude': 'http://127.0.0.1:8787',
     },
   },
   test: {

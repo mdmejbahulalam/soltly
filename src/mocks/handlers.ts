@@ -764,6 +764,7 @@ const mockHandlers = [
 const realPostRoutes = /\/api\/(posts|comments|media|media-folders|uploads)(\/|\?|$)/;
 const realAnalyticsRoutes = /\/api\/analytics\//;
 export const handlers = [
+  http.all(/\/api\/claude$/, () => passthrough()),
   ...(REAL_POSTS ? [http.all(realPostRoutes, () => passthrough())] : []),
   ...(REAL_ANALYTICS ? [http.all(realAnalyticsRoutes, () => passthrough())] : []),
   ...mockHandlers,

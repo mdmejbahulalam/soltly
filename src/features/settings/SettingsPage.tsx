@@ -2,6 +2,7 @@ import { Navigate, NavLink, useParams } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { BillingTab } from './BillingTab';
 import { BrandTab } from './BrandTab';
+import { ClaudeTab } from './ClaudeTab';
 import { ChannelsTab } from './ChannelsTab';
 import { NotificationsTab } from './NotificationsTab';
 import { TeamTab } from './TeamTab';
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'notifications', label: 'Notifications', Component: NotificationsTab },
   { id: 'brand', label: 'Brand kit', Component: BrandTab },
   { id: 'billing', label: 'Billing', Component: BillingTab },
+  { id: 'claude', label: 'Claude (MCP)', Component: ClaudeTab },
 ] as const;
 
 export default function SettingsPage() {

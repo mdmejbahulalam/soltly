@@ -136,3 +136,19 @@ export function mcpRoutes(token: string, port: number): express.Router {
   r.delete('/', notAllowed);
   return r;
 }
+
+/** What the settings screen shows: the address, the token and ready-to-paste setup for each Claude app. */
+export function claudeSetup(token: string, port: number) {
+  const url = `http://127.0.0.1:${port}/mcp`;
+  return {
+    enabled: true as const,
+    url,
+    token,
+    claudeCode: `claude mcp add --transport http slotly ${url} --header "Authorization: Bearer ${token}"`,
+    claudeDesktop: JSON.stringify(
+      { mcpServers: { slotly: { command: 'npx', args: ['-y', 'mcp-remote', url, '--allow-http', '--header', `Authorization:Bearer ${token}`] } } },
+      null,
+      2,
+    ),
+  };
+}

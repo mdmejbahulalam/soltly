@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { avatarSource, disconnect, listChannels, ownedAccount, startConnect } from './composio.js';
 import { availablePages, choosePages, deselectPage, splitChannelId } from './facebookPages.js';
 import { analyticsRoutes } from './analytics.js';
-import { mcpRoutes } from './mcp.js';
+import { claudeSetup, mcpRoutes } from './mcp.js';
 import { apiRoutes } from './routes.js';
 import { startWorker } from './worker.js';
 import { isSupportedPlatform, platformForToolkit } from './platforms.js';
@@ -25,6 +25,16 @@ const route =
 
 const mcpToken = process.env.SLOTLY_MCP_TOKEN?.trim();
 if (mcpToken) app.use('/mcp', mcpRoutes(mcpToken, config.port));
+
+// The Settings screen reads the connection details here. Pages on other sites are refused, so they can't read the token.
+app.get('/api/claude', (req, res) => {
+  const origin = req.header('origin');
+  if (origin && new URL(origin).host !== req.header('host')) {
+    res.status(403).json({ message: 'Not allowed.' });
+    return;
+  }
+  res.json(mcpToken ? claudeSetup(mcpToken, config.port) : { enabled: false });
+});
 
 app.use('/api/analytics', analyticsRoutes());
 app.use('/api', apiRoutes());
