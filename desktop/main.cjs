@@ -1,6 +1,7 @@
 // Slotly desktop: runs the local server in the background and shows the app in a window.
 // The server is the same code as server/src, bundled to one file (see scripts/build.mjs).
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, safeStorage, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, safeStorage, shell, utilityProcess } = require('electron');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -52,6 +53,14 @@ function apiKey(settings) {
   }
 }
 
+function mcpToken() {
+  const s = readSettings();
+  if (s.mcpToken) return s.mcpToken;
+  s.mcpToken = crypto.randomBytes(24).toString('hex');
+  writeSettings(s);
+  return s.mcpToken;
+}
+
 // ---- The background server ------------------------------------------------------------
 
 function freePort(start) {
@@ -101,6 +110,7 @@ async function startServer() {
     SLOTLY_DATA_DIR: dataDir,
     SLOTLY_STATIC_DIR: webDir,
     YOUTUBE_PRIVACY: settings.youtubePrivacy || 'private',
+    SLOTLY_MCP_TOKEN: mcpToken(),
   };
   if (settings.mediaFolder) env.MEDIA_FOLDER = settings.mediaFolder;
   if (settings.youtubeAuthConfigId) env.YOUTUBE_AUTH_CONFIG_ID = settings.youtubeAuthConfigId;
@@ -193,7 +203,7 @@ function openSettings() {
   }
   settingsWindow = new BrowserWindow({
     width: 560,
-    height: 640,
+    height: 820,
     title: 'Slotly settings',
     icon: iconPath,
     autoHideMenuBar: true,
@@ -220,6 +230,7 @@ function buildTray() {
       Menu.buildFromTemplate([
         { label: 'Open Slotly', click: () => createMainWindow() },
         { label: 'Settings…', click: () => openSettings() },
+        { label: 'Connect Claude…', click: () => openSettings() },
         {
           label: 'Start with Windows',
           type: 'checkbox',
@@ -252,6 +263,35 @@ ipcMain.handle('settings:get', (event) => {
     encryptionAvailable: safeStorage.isEncryptionAvailable(),
     dataFolder: app.getPath('userData'),
   };
+});
+
+ipcMain.handle('settings:mcp', (event) => {
+  if (!fromSettings(event)) return null;
+  const url = `http://127.0.0.1:${serverPort}/mcp`;
+  const token = mcpToken();
+  return {
+    url,
+    token,
+    claudeCode: `claude mcp add --transport http slotly ${url} --header "Authorization: Bearer ${token}"`,
+    claudeDesktop: JSON.stringify({ mcpServers: { slotly: { command: 'npx', args: ['-y', 'mcp-remote', url, '--allow-http', '--header', `Authorization:Bearer ${token}`] } } }, null, 2),
+  };
+});
+
+ipcMain.handle('settings:mcp-reset', (event) => {
+  if (!fromSettings(event)) return false;
+  const s = readSettings();
+  s.mcpToken = crypto.randomBytes(24).toString('hex');
+  writeSettings(s);
+  // The running server still has the old token, so restart it with the new one.
+  stopServer();
+  void startServer();
+  return true;
+});
+
+ipcMain.handle('settings:copy', (event, text) => {
+  if (!fromSettings(event) || typeof text !== 'string') return false;
+  clipboard.writeText(text);
+  return true;
 });
 
 ipcMain.handle('settings:pick-folder', async (event) => {

@@ -27,6 +27,8 @@
   #msg.ok { color:var(--accent); }
   footer { display:flex; justify-content:space-between; align-items:center; margin-top:20px; }
   small { color:var(--muted); }
+  h2 { font-size:16px; margin:28px 0 4px; }
+  pre { margin:0 0 8px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); font:12px/1.4 Consolas, monospace; white-space:pre-wrap; word-break:break-all; user-select:all; }
 </style>
 </head>
 <body>
@@ -58,6 +60,16 @@
 
   <label class="check"><input id="startup" type="checkbox" /> Start Slotly when I sign in to Windows</label>
 
+  <h2>Connect Claude</h2>
+  <p class="hint">Let Claude manage Slotly: list posts, draft and schedule them, and read analytics. Claude can only reach it from this PC, using a secret token. Scheduled posts publish automatically, so review what Claude schedules.</p>
+  <label>Claude Code (run in a terminal)</label>
+  <pre id="cc"></pre>
+  <button id="copyCc" type="button">Copy command</button>
+  <label>Claude Desktop (add to claude_desktop_config.json, needs Node.js)</label>
+  <pre id="cd"></pre>
+  <button id="copyCd" type="button">Copy config</button>
+  <button id="resetMcp" type="button">New token</button>
+
   <div id="msg" role="status" aria-live="polite"></div>
   <footer>
     <small id="where"></small>
@@ -77,6 +89,12 @@
     if (s.hasKey) { $('key').placeholder = 'A key is saved. Leave blank to keep it.'; $('keyHint').textContent = 'Paste a new key only if you want to replace the saved one.'; }
     if (!s.encryptionAvailable) show("Windows can't encrypt secrets on this account, so a key can't be saved.");
   });
+  let mcp = null;
+  const loadMcp = () => window.slotly.getMcp().then((m) => { mcp = m; if (m) { $('cc').textContent = m.claudeCode; $('cd').textContent = m.claudeDesktop; } });
+  loadMcp();
+  $('copyCc').onclick = async () => { await window.slotly.copy(mcp.claudeCode); show('Command copied.', true); };
+  $('copyCd').onclick = async () => { await window.slotly.copy(mcp.claudeDesktop); show('Config copied.', true); };
+  $('resetMcp').onclick = async () => { await window.slotly.resetMcp(); await new Promise((r) => setTimeout(r, 300)); await loadMcp(); show('New token created. Copy the command again; the old one stops working.', true); };
   $('pick').onclick = async () => { const f = await window.slotly.pickFolder(); if (f) $('folder').value = f; };
   $('clear').onclick = () => { $('folder').value = ''; };
   $('save').onclick = async () => {
