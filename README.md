@@ -134,3 +134,16 @@ Nothing else from the build order is outstanding.
 - Installed versions are newer than the build prompt assumed: React 19, TypeScript 7, MSW 3 (its option is `onUnhandledFrame`, not `onUnhandledRequest`).
 - The mock database lives in memory and resets on reload.
 - To test the rollback path, run `window.__slotlyFailNext = true` in the browser console; the next schedule, edit, delete, reorder or pause request fails once.
+
+## Windows desktop app
+
+`desktop/` packages Slotly (front end, server and publisher) as an installable Windows app.
+
+```powershell
+cd desktop
+npm install
+npm run dist     # builds desktop/dist/Slotly Setup 1.0.0.exe
+npm start        # run it without installing
+```
+
+On first launch a settings window asks for your Composio API key (stored encrypted with Windows), an optional media folder and whether to start with Windows. Closing the window keeps Slotly in the tray so scheduled posts keep publishing; use the tray menu to quit. Data lives in `%APPDATA%\Slotly\data` and logs in `%APPDATA%\Slotly\logs`. Stop the dev servers before using it so two publishers don't run against the same Page.

@@ -13,3 +13,7 @@ server/data/
 *.log
 test-results/
 playwright-report/
+
+desktop/node_modules/
+desktop/dist/
+desktop/build/

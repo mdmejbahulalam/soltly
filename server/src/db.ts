@@ -3,7 +3,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+/** The desktop app keeps its data in the user's AppData folder; in development it lives next to the source. */
+const root = process.env.SLOTLY_DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 export const UPLOAD_DIR = join(root, 'uploads');
 mkdirSync(UPLOAD_DIR, { recursive: true });
 

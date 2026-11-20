@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Slotly settings</title>
+<style>
+  :root { --bg:#FAF9F7; --surface:#fff; --text:#16161A; --muted:#5E5E69; --line:#E2E0DA; --accent:#16794F; --danger:#B42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141416; --surface:#1D1D21; --text:#F2F2F4; --muted:#A4A4AE; --line:#34343A; --accent:#3DBE8B; --danger:#FF8A80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--text); font:14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.lead { margin:0 0 20px; color:var(--muted); }
+  label { display:block; font-weight:600; margin:16px 0 4px; }
+  .hint { color:var(--muted); font-size:12px; margin:4px 0 0; }
+  input[type=text], input[type=password], select { width:100%; height:38px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; }
+  input:focus, select:focus, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .row { display:flex; gap:8px; }
+  .row input { flex:1; }
+  button { height:38px; padding:0 16px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.6; cursor:default; }
+  .check { display:flex; align-items:center; gap:8px; margin-top:16px; font-weight:400; }
+  .check input { width:16px; height:16px; }
+  #msg { min-height:20px; margin-top:16px; color:var(--danger); }
+  #msg.ok { color:var(--accent); }
+  footer { display:flex; justify-content:space-between; align-items:center; margin-top:20px; }
+  small { color:var(--muted); }
+</style>
+</head>
+<body>
+  <h1>Slotly settings</h1>
+  <p class="lead">Slotly connects to your social accounts through Composio. Your key is stored encrypted on this PC and never leaves it.</p>
+
+  <label for="key">Composio API key</label>
+  <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" />
+  <p class="hint" id="keyHint">Create a developer API key at platform.composio.dev (Project, then API Keys).</p>
+
+  <label for="folder">Media folder (optional)</label>
+  <div class="row">
+    <input id="folder" type="text" readonly placeholder="No folder chosen" />
+    <button id="pick" type="button">Browse…</button>
+    <button id="clear" type="button" aria-label="Clear media folder">Clear</button>
+  </div>
+  <p class="hint">Photos and videos in this folder appear in the media library.</p>
+
+  <label for="privacy">YouTube uploads are</label>
+  <select id="privacy">
+    <option value="private">Private</option>
+    <option value="unlisted">Unlisted</option>
+    <option value="public">Public</option>
+  </select>
+
+  <label for="authcfg">YouTube auth config (optional)</label>
+  <input id="authcfg" type="text" spellcheck="false" placeholder="ac_…" />
+  <p class="hint">Your own Google app in Composio, so uploads use your quota.</p>
+
+  <label class="check"><input id="startup" type="checkbox" /> Start Slotly when I sign in to Windows</label>
+
+  <div id="msg" role="status" aria-live="polite"></div>
+  <footer>
+    <small id="where"></small>
+    <button id="save" class="primary" type="button">Save and start</button>
+  </footer>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const show = (text, ok) => { $('msg').textContent = text; $('msg').className = ok ? 'ok' : ''; };
+  window.slotly.getSettings().then((s) => {
+    if (!s) return;
+    $('folder').value = s.mediaFolder;
+    $('privacy').value = s.youtubePrivacy;
+    $('authcfg').value = s.youtubeAuthConfigId;
+    $('startup').checked = s.startWithWindows;
+    $('where').textContent = 'Data: ' + s.dataFolder;
+    if (s.hasKey) { $('key').placeholder = 'A key is saved. Leave blank to keep it.'; $('keyHint').textContent = 'Paste a new key only if you want to replace the saved one.'; }
+    if (!s.encryptionAvailable) show("Windows can't encrypt secrets on this account, so a key can't be saved.");
+  });
+  $('pick').onclick = async () => { const f = await window.slotly.pickFolder(); if (f) $('folder').value = f; };
+  $('clear').onclick = () => { $('folder').value = ''; };
+  $('save').onclick = async () => {
+    $('save').disabled = true; show('Starting…', true);
+    const r = await window.slotly.save({
+      apiKey: $('key').value, mediaFolder: $('folder').value, youtubePrivacy: $('privacy').value,
+      youtubeAuthConfigId: $('authcfg').value, startWithWindows: $('startup').checked,
+    });
+    $('save').disabled = false;
+    show(r.ok ? 'Saved. Opening Slotly…' : r.message, r.ok);
+  };
+</script>
+</body>
+</html>

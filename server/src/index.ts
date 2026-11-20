@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import express from 'express';
 import { config } from './config.js';
 import { avatarSource, disconnect, listChannels, ownedAccount, startConnect } from './composio.js';
@@ -141,6 +142,16 @@ app.delete(
     res.status(removed ? 204 : 404).end();
   }),
 );
+
+// The desktop app serves the built web app from here too, so one local address does everything.
+const staticDir = process.env.SLOTLY_STATIC_DIR;
+if (staticDir) {
+  app.use(express.static(staticDir));
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api/')) res.sendFile(join(staticDir, 'index.html'));
+    else next();
+  });
+}
 
 // Bind to localhost only: there is no sign-in yet, so this must not be reachable from the network.
 app.listen(config.port, '127.0.0.1', () => {

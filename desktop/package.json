@@ -1,0 +1,31 @@
+{
+  "name": "slotly-desktop",
+  "productName": "Slotly",
+  "version": "1.0.0",
+  "description": "Slotly social media scheduler for Windows",
+  "main": "main.cjs",
+  "author": "Slotly",
+  "private": true,
+  "scripts": {
+    "build:app": "node scripts/build.mjs",
+    "start": "npm run build:app && electron .",
+    "dist": "npm run build:app && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.25.0"
+  },
+  "build": {
+    "appId": "app.slotly.desktop",
+    "productName": "Slotly",
+    "directories": { "output": "dist" },
+    "files": ["main.cjs", "preload.cjs", "settings.html", "icon.png"],
+    "extraResources": [
+      { "from": "build/server.mjs", "to": "server.mjs" },
+      { "from": "build/web", "to": "web" }
+    ],
+    "win": { "target": "nsis", "icon": "icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false, "createDesktopShortcut": true, "shortcutName": "Slotly" }
+  }
+}
