@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+
+/* Dark mode is driven by the data-theme attribute (set in index.html + the UI store). */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* ---- Design tokens ------------------------------------------------------ */
+:root {
+  --canvas: #faf9f7;
+  --surface: #ffffff;
+  --surface-2: #f4f2ee;
+  --ink: #16161a;
+  --muted: #6b6b76;
+  --line: #e7e5e0;
+
+  --accent: #127a4e;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3f4ec;
+
+  --st-draft: #6f6f7a;
+  --st-scheduled: #2a64dc;
+  --st-approval: #946000;
+  --st-published: #147a4b;
+  --st-failed: #d02f2f;
+
+  --shadow-float: 0 8px 24px rgb(22 22 26 / 0.12), 0 1px 3px rgb(22 22 26 / 0.08);
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --canvas: #101012;
+  --surface: #17171a;
+  --surface-2: #1f1f23;
+  --ink: #f1f1f3;
+  --muted: #9a9aa5;
+  --line: #2a2a30;
+
+  --accent: #3dd598;
+  --accent-ink: #08241a;
+  --accent-soft: #12332a;
+
+  --st-draft: #9a9aa5;
+  --st-scheduled: #6b9bff;
+  --st-approval: #f0b13b;
+  --st-published: #3dd598;
+  --st-failed: #ff7a7a;
+
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}
+
+/* ---- Tailwind theme mapping -------------------------------------------- */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-st-draft: var(--st-draft);
+  --color-st-scheduled: var(--st-scheduled);
+  --color-st-approval: var(--st-approval);
+  --color-st-published: var(--st-published);
+  --color-st-failed: var(--st-failed);
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --radius-ctl: 8px;
+  --radius-card: 12px;
+  --shadow-float: var(--shadow-float);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  /* The app shell scrolls its own panes. Without this, stray body-level elements
+     (Recharts' hidden measuring span) make the whole page scroll and show blank space. */
+  html,
+  body {
+    overflow: hidden;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* Touch screens: controls are at least 44px tall. Dense grids opt out with data-dense. */
+@media (pointer: coarse) {
+  header button,
+  main button:not([data-dense]):not([role="switch"]),
+  main select,
+  main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    min-height: 44px;
+  }
+  header button,
+  main button:not([data-dense]):not([role="switch"]) {
+    min-width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

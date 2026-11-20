@@ -1,0 +1,149 @@
+import express from 'express';
+import { config } from './config.js';
+import { avatarSource, disconnect, listChannels, ownedAccount, startConnect } from './composio.js';
+import { availablePages, choosePages, deselectPage, splitChannelId } from './facebookPages.js';
+import { analyticsRoutes } from './analytics.js';
+import { apiRoutes } from './routes.js';
+import { startWorker } from './worker.js';
+import { isSupportedPlatform, platformForToolkit } from './platforms.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.use('/api/channels', express.json({ limit: '100kb' }));
+
+/** Wraps async handlers so a Composio failure becomes a clean JSON error, never a stack trace. */
+const route =
+  (fn: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler =>
+  (req, res) => {
+    fn(req, res).catch((error: unknown) => {
+      console.error(`${req.method} ${req.path} failed:`, error instanceof Error ? error.message : error);
+      res.status(502).json({ message: 'Could not reach Composio. Check the API key and try again.' });
+    });
+  };
+
+app.use('/api/analytics', analyticsRoutes());
+app.use('/api', apiRoutes());
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get(
+  '/api/channels',
+  route(async (_req, res) => {
+    res.json(await listChannels());
+  }),
+);
+
+app.get('/api/channels/:id/avatar', async (req, res) => {
+  const { accountId, pageId } = splitChannelId(String(req.params.id));
+  // A Facebook Page's public picture, or a YouTube channel's picture we already looked up.
+  const source = pageId
+    ? `https://graph.facebook.com/${encodeURIComponent(pageId)}/picture?type=square&width=160&height=160`
+    : avatarSource(accountId);
+  let host = '';
+  try {
+    host = source ? new URL(source).hostname : '';
+  } catch {
+    /* ignore */
+  }
+  // Only these image hosts, so this can never be used to fetch arbitrary addresses.
+  if (!source || !/(^|\.)(ggpht\.com|googleusercontent\.com|graph\.facebook\.com|licdn\.com)$/.test(host)) {
+    res.status(404).end();
+    return;
+  }
+  const upstream = await fetch(source).catch(() => null);
+  if (!upstream?.ok) {
+    res.status(404).end();
+    return;
+  }
+  res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'image/jpeg');
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.send(Buffer.from(await upstream.arrayBuffer()));
+});
+
+// Which Facebook Pages are channels. The login is one connected account; each chosen Page is a channel.
+const facebookAccount = async (id: string) => {
+  const { accountId } = splitChannelId(id);
+  const account = await ownedAccount(accountId);
+  return account && platformForToolkit(account.toolkit?.slug ?? '') === 'facebook' ? accountId : null;
+};
+
+app.get(
+  '/api/channels/:id/pages',
+  route(async (req, res) => {
+    const accountId = await facebookAccount(String(req.params.id));
+    if (!accountId) {
+      res.status(404).json({ message: 'That is not a Facebook account.' });
+      return;
+    }
+    res.json(await availablePages(accountId));
+  }),
+);
+
+app.put(
+  '/api/channels/:id/pages',
+  route(async (req, res) => {
+    const accountId = await facebookAccount(String(req.params.id));
+    if (!accountId) {
+      res.status(404).json({ message: 'That is not a Facebook account.' });
+      return;
+    }
+    const ids = (req.body as { pageIds?: unknown } | undefined)?.pageIds;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')) {
+      res.status(400).json({ message: 'Send the Page ids to use.' });
+      return;
+    }
+    await choosePages(accountId, ids as string[]);
+    res.status(204).end();
+  }),
+);
+
+app.post(
+  '/api/channels/connect',
+  route(async (req, res) => {
+    const platform = (req.body as { platform?: unknown } | undefined)?.platform;
+    if (!isSupportedPlatform(platform)) {
+      res.status(400).json({ message: 'That platform is not supported yet.' });
+      return;
+    }
+    res.json(await startConnect(platform));
+  }),
+);
+
+// Composio sends the browser here after the OAuth screen. The query string is untrusted,
+// so it is only used to look the account up again on Composio's side.
+app.get(
+  '/api/connect/callback',
+  route(async (req, res) => {
+    const id = typeof req.query.connected_account_id === 'string' ? req.query.connected_account_id : '';
+    const account = id ? await ownedAccount(id) : null;
+    const platform = platformForToolkit(account?.toolkit?.slug ?? '');
+    const ok = account !== null && String(account.status).toUpperCase() === 'ACTIVE';
+    const target = new URL('/settings/channels', config.frontendUrl);
+    target.searchParams.set('connect', ok ? 'success' : 'failed');
+    if (platform) target.searchParams.set('platform', platform);
+    res.redirect(target.toString());
+  }),
+);
+
+app.delete(
+  '/api/channels/:id',
+  route(async (req, res) => {
+    const { accountId, pageId } = splitChannelId(String(req.params.id));
+    if (pageId) {
+      // A Page channel: stop using the Page, keep the Facebook login.
+      deselectPage(accountId, pageId);
+      res.status(204).end();
+      return;
+    }
+    const removed = await disconnect(accountId);
+    res.status(removed ? 204 : 404).end();
+  }),
+);
+
+// Bind to localhost only: there is no sign-in yet, so this must not be reachable from the network.
+app.listen(config.port, '127.0.0.1', () => {
+  console.log(`Slotly server on http://127.0.0.1:${config.port}`);
+  startWorker();
+});

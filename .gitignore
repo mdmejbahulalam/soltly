@@ -1,0 +1,15 @@
+node_modules
+dist
+*.local
+.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local data and logs
+server/data/
+*.log
+test-results/
+playwright-report/
