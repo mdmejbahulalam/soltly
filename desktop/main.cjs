@@ -63,13 +63,21 @@ function mcpToken() {
 
 // ---- The background server ------------------------------------------------------------
 
-function freePort(start) {
+function portFree(port) {
   return new Promise((resolve) => {
     const probe = net.createServer();
-    probe.once('error', () => resolve(freePort(start + 1)));
-    probe.once('listening', () => probe.close(() => resolve(start)));
-    probe.listen(start, '127.0.0.1');
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(port, '127.0.0.1');
   });
+}
+
+// The app uses this port and the next one (the https address for Claude).
+async function freePort(start) {
+  for (let port = start; port < start + 50; port += 1) {
+    if ((await portFree(port)) && (await portFree(port + 1))) return port;
+  }
+  return start;
 }
 
 function log(line) {
@@ -265,16 +273,15 @@ ipcMain.handle('settings:get', (event) => {
   };
 });
 
-ipcMain.handle('settings:mcp', (event) => {
+ipcMain.handle('settings:mcp', async (event) => {
   if (!fromSettings(event)) return null;
-  const url = `http://127.0.0.1:${serverPort}/mcp`;
-  const token = mcpToken();
-  return {
-    url,
-    token,
-    claudeCode: `claude mcp add --transport http slotly ${url} --header "Authorization: Bearer ${token}"`,
-    claudeDesktop: JSON.stringify({ mcpServers: { slotly: { command: 'npx', args: ['-y', 'mcp-remote', url, '--allow-http', '--header', `Authorization:Bearer ${token}`] } } }, null, 2),
-  };
+  // The server builds the setup text, so the app and the web Settings tab always agree.
+  try {
+    const res = await fetch(`http://127.0.0.1:${serverPort}/api/claude`);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
 });
 
 ipcMain.handle('settings:mcp-reset', (event) => {

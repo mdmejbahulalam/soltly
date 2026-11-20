@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { avatarSource, disconnect, listChannels, ownedAccount, startConnect } from './composio.js';
 import { availablePages, choosePages, deselectPage, splitChannelId } from './facebookPages.js';
 import { analyticsRoutes } from './analytics.js';
-import { claudeSetup, mcpRoutes } from './mcp.js';
+import { claudeSetup, mcpRoutes, serveMcpHttps } from './mcp.js';
 import { apiRoutes } from './routes.js';
 import { startWorker } from './worker.js';
 import { isSupportedPlatform, platformForToolkit } from './platforms.js';
@@ -171,4 +171,5 @@ if (staticDir) {
 app.listen(config.port, '127.0.0.1', () => {
   console.log(`Slotly server on http://127.0.0.1:${config.port}`);
   startWorker();
+  if (mcpToken) void serveMcpHttps(mcpToken, config.port, config.port + 1);
 });

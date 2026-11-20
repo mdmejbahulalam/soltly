@@ -62,7 +62,7 @@
 
   <h2>Connect Claude</h2>
   <p class="hint">Let Claude manage Slotly: list posts, draft and schedule them, and read analytics. Claude can only reach it from this PC, using a secret token. Scheduled posts publish automatically, so review what Claude schedules.</p>
-  <label>Claude Code (run in a terminal)</label>
+  <label>Claude Code (run in PowerShell)</label>
   <pre id="cc"></pre>
   <button id="copyCc" type="button">Copy command</button>
   <label>Claude Desktop (add to claude_desktop_config.json, needs Node.js)</label>
@@ -90,7 +90,7 @@
     if (!s.encryptionAvailable) show("Windows can't encrypt secrets on this account, so a key can't be saved.");
   });
   let mcp = null;
-  const loadMcp = () => window.slotly.getMcp().then((m) => { mcp = m; if (m) { $('cc').textContent = m.claudeCode; $('cd').textContent = m.claudeDesktop; } });
+  const loadMcp = () => window.slotly.getMcp().then((m) => { mcp = m; if (m && m.enabled) { $('cc').textContent = m.claudeCode; $('cd').textContent = m.claudeDesktop; } });
   loadMcp();
   $('copyCc').onclick = async () => { await window.slotly.copy(mcp.claudeCode); show('Command copied.', true); };
   $('copyCd').onclick = async () => { await window.slotly.copy(mcp.claudeDesktop); show('Config copied.', true); };

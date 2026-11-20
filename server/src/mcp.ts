@@ -3,7 +3,12 @@
  * Every tool calls the app's own REST API on localhost, so the rules there still apply.
  * It is off unless SLOTLY_MCP_TOKEN is set, and every request must carry that token.
  */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
+import selfsigned from 'selfsigned';
+import { DATA_DIR } from './db.js';
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -137,16 +142,57 @@ export function mcpRoutes(token: string, port: number): express.Router {
   return r;
 }
 
-/** What the settings screen shows: the address, the token and ready-to-paste setup for each Claude app. */
+export const certPath = () => join(DATA_DIR, 'slotly-local.crt');
+
+/** A certificate for 127.0.0.1 made once and kept, so clients only have to trust it once. */
+async function localCert(): Promise<{ cert: string; key: string }> {
+  const crt = certPath();
+  const keyFile = join(DATA_DIR, 'slotly-local.key');
+  if (existsSync(crt) && existsSync(keyFile)) return { cert: readFileSync(crt, 'utf8'), key: readFileSync(keyFile, 'utf8') };
+  const notAfter = new Date();
+  notAfter.setFullYear(notAfter.getFullYear() + 10);
+  const pems = await selfsigned.generate([{ name: 'commonName', value: 'Slotly local' }], {
+    algorithm: 'sha256',
+    notAfterDate: notAfter,
+    extensions: [
+      { name: 'basicConstraints', cA: true },
+      { name: 'subjectAltName', altNames: [{ type: 7, ip: '127.0.0.1' }, { type: 2, value: 'localhost' }] },
+    ],
+  });
+  writeFileSync(crt, pems.cert);
+  writeFileSync(keyFile, pems.private, { mode: 0o600 });
+  return { cert: pems.cert, key: pems.private };
+}
+
+/** The same MCP endpoint over https on its own port, using the local certificate. Localhost only. */
+export async function serveMcpHttps(token: string, apiPort: number, httpsPort: number): Promise<void> {
+  const app = express();
+  app.use('/mcp', mcpRoutes(token, apiPort));
+  const server = createServer(await localCert(), app);
+  server.on('error', (error) => console.error(`MCP https could not start on ${httpsPort}:`, error.message));
+  server.listen(httpsPort, '127.0.0.1', () => console.log(`Slotly MCP (https) on https://127.0.0.1:${httpsPort}/mcp`));
+}
+
+/** What the settings screen shows: the addresses, the token and ready-to-paste setup for each Claude app. */
 export function claudeSetup(token: string, port: number) {
-  const url = `http://127.0.0.1:${port}/mcp`;
+  const httpUrl = `http://127.0.0.1:${port}/mcp`;
+  const url = `https://127.0.0.1:${port + 1}/mcp`;
+  const ca = certPath();
+  const header = `Authorization: Bearer ${token}`;
   return {
     enabled: true as const,
     url,
+    httpUrl,
     token,
-    claudeCode: `claude mcp add --transport http slotly ${url} --header "Authorization: Bearer ${token}"`,
+    certPath: ca,
+    // Claude Code and mcp-remote are Node programs; NODE_EXTRA_CA_CERTS makes them trust the local certificate.
+    claudeCode: `$env:NODE_EXTRA_CA_CERTS="${ca}"; claude mcp add --transport http slotly ${url} --header "${header}"`,
     claudeDesktop: JSON.stringify(
-      { mcpServers: { slotly: { command: 'npx', args: ['-y', 'mcp-remote', url, '--allow-http', '--header', `Authorization:Bearer ${token}`] } } },
+      {
+        mcpServers: {
+          slotly: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', `Authorization:Bearer ${token}`], env: { NODE_EXTRA_CA_CERTS: ca } },
+        },
+      },
       null,
       2,
     ),

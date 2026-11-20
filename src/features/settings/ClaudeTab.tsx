@@ -9,7 +9,7 @@ import { toast } from '@/store/toasts';
 
 const setupSchema = z.union([
   z.object({ enabled: z.literal(false) }),
-  z.object({ enabled: z.literal(true), url: z.string(), token: z.string(), claudeCode: z.string(), claudeDesktop: z.string() }),
+  z.object({ enabled: z.literal(true), url: z.string(), httpUrl: z.string(), certPath: z.string(), token: z.string(), claudeCode: z.string(), claudeDesktop: z.string() }),
 ]);
 
 async function loadSetup() {
@@ -76,12 +76,18 @@ export function ClaudeTab() {
       ) : (
         <>
           <div className="space-y-5 rounded-card border border-line bg-surface p-4">
-            <CopyBlock label="Claude Code: run this in a terminal" text={data.claudeCode} copyLabel="Copy command" />
+            <CopyBlock label="Claude Code: run this in PowerShell" text={data.claudeCode} copyLabel="Copy command" />
             <CopyBlock
               label="Claude Desktop: add this to claude_desktop_config.json, then restart it (needs Node.js)"
               text={data.claudeDesktop}
               copyLabel="Copy config"
             />
+            <p className="text-xs text-muted">
+              The address is <code className="font-mono">{data.url}</code>. It uses a certificate Slotly made for this computer (<code className="font-mono break-all">{data.certPath}</code>);
+              the commands above tell Claude to trust it. Claude Code needs <code className="font-mono">NODE_EXTRA_CA_CERTS</code> set to that file every time it runs, so for
+              everyday use you can add it once with <code className="font-mono">setx NODE_EXTRA_CA_CERTS &quot;{data.certPath}&quot;</code>. Plain http also works at{' '}
+              <code className="font-mono">{data.httpUrl}</code> and needs no certificate.
+            </p>
             <p className="text-xs text-muted">
               claude.ai&rsquo;s &ldquo;Add custom connector&rdquo; can&rsquo;t be used: it connects from Anthropic&rsquo;s servers, which can&rsquo;t reach this computer.
             </p>

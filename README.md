@@ -150,4 +150,4 @@ On first launch a settings window asks for your Composio API key (stored encrypt
 
 ### Connect Claude (MCP)
 
-The desktop app exposes Slotly to Claude as an MCP server at `http://127.0.0.1:<port>/mcp`, protected by a secret token and reachable only from this PC. Open the tray menu, choose **Connect Claude…** and copy the ready-made command for Claude Code or the config for Claude Desktop. Tools: list channels/posts/media, create, update, schedule and delete posts, comment, and read analytics. In dev, set `SLOTLY_MCP_TOKEN` in `server/.env` to enable it.
+The desktop app exposes Slotly to Claude as an MCP server at `https://127.0.0.1:<port+1>/mcp (plain http on <port> also works)`, protected by a secret token and reachable only from this PC. Open the tray menu, choose **Connect Claude…** and copy the ready-made command for Claude Code or the config for Claude Desktop. Tools: list channels/posts/media, create, update, schedule and delete posts, comment, and read analytics. In dev, set `SLOTLY_MCP_TOKEN` in `server/.env` to enable it.
