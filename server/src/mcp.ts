@@ -176,6 +176,25 @@ export async function serveMcpHttps(token: string, apiPort: number, httpsPort: n
 
 /** What the settings screen shows: the addresses, the token and ready-to-paste setup for each Claude app. */
 export function claudeSetup(token: string, port: number) {
+  // On a public server the address is the site itself (real https certificate, no local certificate needed).
+  const publicUrl = (process.env.PUBLIC_URL ?? '').trim().replace(/\/$/, '');
+  if (publicUrl.startsWith('https://')) {
+    const hosted = `${publicUrl}/mcp`;
+    return {
+      enabled: true as const,
+      hosted: true,
+      url: hosted,
+      httpUrl: hosted,
+      token,
+      certPath: '',
+      claudeCode: `claude mcp add --transport http slotly ${hosted} --header "Authorization: Bearer ${token}"`,
+      claudeDesktop: JSON.stringify(
+        { mcpServers: { slotly: { command: 'npx', args: ['-y', 'mcp-remote', hosted, '--header', `Authorization:Bearer ${token}`] } } },
+        null,
+        2,
+      ),
+    };
+  }
   const httpUrl = `http://127.0.0.1:${port}/mcp`;
   const url = `https://127.0.0.1:${port + 1}/mcp`;
   const ca = certPath();

@@ -9,7 +9,7 @@ import { toast } from '@/store/toasts';
 
 const setupSchema = z.union([
   z.object({ enabled: z.literal(false) }),
-  z.object({ enabled: z.literal(true), url: z.string(), httpUrl: z.string(), certPath: z.string(), token: z.string(), claudeCode: z.string(), claudeDesktop: z.string() }),
+  z.object({ enabled: z.literal(true), hosted: z.boolean().optional(), url: z.string(), httpUrl: z.string(), certPath: z.string(), token: z.string(), claudeCode: z.string(), claudeDesktop: z.string() }),
 ]);
 
 async function loadSetup() {
@@ -60,8 +60,8 @@ export function ClaudeTab() {
       <section aria-labelledby="claude-h">
         <h2 id="claude-h" className="text-base font-semibold">Manage Slotly with Claude</h2>
         <p className="text-sm text-muted">
-          Connect Claude over MCP so you can ask it to draft, schedule and review posts and read your analytics. The connection only works from this
-          computer and needs the secret token below.
+          Connect Claude over MCP so you can ask it to draft, schedule and review posts and read your analytics. Anyone with the secret token below can control your
+          Slotly, so keep it private.
         </p>
       </section>
 
@@ -82,15 +82,25 @@ export function ClaudeTab() {
               text={data.claudeDesktop}
               copyLabel="Copy config"
             />
-            <p className="text-xs text-muted">
-              The address is <code className="font-mono">{data.url}</code>. It uses a certificate Slotly made for this computer (<code className="font-mono break-all">{data.certPath}</code>);
-              the commands above tell Claude to trust it. Claude Code needs <code className="font-mono">NODE_EXTRA_CA_CERTS</code> set to that file every time it runs, so for
-              everyday use you can add it once with <code className="font-mono">setx NODE_EXTRA_CA_CERTS &quot;{data.certPath}&quot;</code>. Plain http also works at{' '}
-              <code className="font-mono">{data.httpUrl}</code> and needs no certificate.
-            </p>
-            <p className="text-xs text-muted">
-              claude.ai&rsquo;s &ldquo;Add custom connector&rdquo; can&rsquo;t be used: it connects from Anthropic&rsquo;s servers, which can&rsquo;t reach this computer.
-            </p>
+            {data.hosted ? (
+              <p className="text-xs text-muted">
+                The address is <code className="font-mono">{data.url}</code>. The token is the secret that lets Claude in: treat it like a password, and change{' '}
+                <code className="font-mono">SLOTLY_MCP_TOKEN</code> on the server if it leaks. claude.ai&rsquo;s &ldquo;Add custom connector&rdquo; can&rsquo;t be used, because it
+                can&rsquo;t send the token.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-muted">
+                  The address is <code className="font-mono">{data.url}</code>. It uses a certificate Slotly made for this computer (<code className="font-mono break-all">{data.certPath}</code>);
+                  the commands above tell Claude to trust it. Claude Code needs <code className="font-mono">NODE_EXTRA_CA_CERTS</code> set to that file every time it runs, so for
+                  everyday use you can add it once with <code className="font-mono">setx NODE_EXTRA_CA_CERTS &quot;{data.certPath}&quot;</code>. Plain http also works at{' '}
+                  <code className="font-mono">{data.httpUrl}</code> and needs no certificate.
+                </p>
+                <p className="text-xs text-muted">
+                  claude.ai&rsquo;s &ldquo;Add custom connector&rdquo; can&rsquo;t be used: it connects from Anthropic&rsquo;s servers, which can&rsquo;t reach this computer.
+                </p>
+              </>
+            )}
           </div>
 
           <section aria-labelledby="can-h">
