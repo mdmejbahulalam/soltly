@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { avatarSource, disconnect, listChannels, ownedAccount, startConnect } from './composio.js';
 import { availablePages, choosePages, deselectPage, splitChannelId } from './facebookPages.js';
 import { analyticsRoutes } from './analytics.js';
-import { authRequired, authRoutes, requireAuth } from './auth.js';
+import { authRequired, authRoutes, requireAuth, requireManager, sameOriginOnly } from './auth.js';
 import { claudeSetup, mcpRoutes, serveMcpHttps } from './mcp.js';
 import { apiRoutes } from './routes.js';
 import { startWorker } from './worker.js';
@@ -16,6 +16,22 @@ if (!loopback && !authRequired) {
   process.exit(1);
 }
 
+// What the web app needs and nothing more: its own scripts, Inter from Google Fonts, and pictures over https.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 const app = express();
 app.disable('x-powered-by');
 // Behind a host's proxy (Render, Fly, Railway, Caddy...) the real client address and https come from it.
@@ -25,12 +41,14 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', CSP);
   if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   next();
 });
 app.use('/api/auth', authRoutes());
-app.use('/api', requireAuth);
+app.use('/api', requireAuth, sameOriginOnly);
 app.use('/api/channels', express.json({ limit: '100kb' }));
 
 /** Wraps async handlers so a Composio failure becomes a clean JSON error, never a stack trace. */
@@ -47,7 +65,7 @@ const mcpToken = process.env.SLOTLY_MCP_TOKEN?.trim();
 if (mcpToken) app.use('/mcp', mcpRoutes(mcpToken, config.port));
 
 // The Settings screen reads the connection details here. Pages on other sites are refused, so they can't read the token.
-app.get('/api/claude', (req, res) => {
+app.get('/api/claude', requireManager, (req, res) => {
   const origin = req.header('origin');
   let sameSite = true;
   try {
@@ -112,6 +130,7 @@ const facebookAccount = async (id: string) => {
 
 app.get(
   '/api/channels/:id/pages',
+  requireManager,
   route(async (req, res) => {
     const accountId = await facebookAccount(String(req.params.id));
     if (!accountId) {
@@ -124,6 +143,7 @@ app.get(
 
 app.put(
   '/api/channels/:id/pages',
+  requireManager,
   route(async (req, res) => {
     const accountId = await facebookAccount(String(req.params.id));
     if (!accountId) {
@@ -142,6 +162,7 @@ app.put(
 
 app.post(
   '/api/channels/connect',
+  requireManager,
   route(async (req, res) => {
     const platform = (req.body as { platform?: unknown } | undefined)?.platform;
     if (!isSupportedPlatform(platform)) {
@@ -170,6 +191,7 @@ app.get(
 
 app.delete(
   '/api/channels/:id',
+  requireManager,
   route(async (req, res) => {
     const { accountId, pageId } = splitChannelId(String(req.params.id));
     if (pageId) {

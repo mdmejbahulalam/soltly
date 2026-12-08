@@ -151,7 +151,6 @@ test.describe('pages', () => {
     ['/approvals', 'Approvals'],
     ['/media', 'Media library'],
     ['/analytics', 'Analytics'],
-    ['/inbox', 'Inbox'],
     ['/settings/channels', 'Settings'],
   ];
 

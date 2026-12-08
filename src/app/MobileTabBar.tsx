@@ -1,11 +1,10 @@
 import { can } from '@/lib/permissions';
 import { useSession } from '@/store/session';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { BarChart3, CalendarDays, CheckCircle2, FileText, Image, Inbox, ListOrdered, MoreHorizontal, Plus, Settings } from 'lucide-react';
+import { BarChart3, CalendarDays, CheckCircle2, FileText, Image, ListOrdered, MoreHorizontal, Plus, Settings } from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useInbox, usePosts } from '@/api/client';
+import { usePosts } from '@/api/client';
 import { cn } from '@/lib/cn';
-import { unreadCount } from '@/lib/inbox';
 import { useUI } from '@/store/ui';
 
 const TABS = [
@@ -18,7 +17,6 @@ const TABS = [
 
 /** Everything the four tabs don't reach, so no page is desktop-only. */
 const MORE = [
-  { to: '/inbox', label: 'Inbox', Icon: Inbox },
   { to: '/drafts', label: 'Drafts', Icon: FileText },
   { to: '/approvals', label: 'Approvals', Icon: CheckCircle2 },
   { to: '/media', label: 'Media library', Icon: Image },
@@ -30,9 +28,7 @@ export function MobileTabBar() {
   const canCreate = can(useSession((s) => s.role), 'create');
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { data: inbox = [] } = useInbox();
   const { data: posts = [] } = usePosts();
-  const unread = unreadCount(inbox);
   const approvals = posts.filter((p) => p.status === 'needs_approval').length;
   const moreActive = MORE.some((m) => pathname.startsWith(m.to.split('/').slice(0, 2).join('/')));
 
@@ -62,7 +58,7 @@ export function MobileTabBar() {
             >
               <MoreHorizontal className="size-5" aria-hidden="true" />
               More
-              {unread + approvals > 0 && <span className="absolute top-1 right-4 size-2 rounded-full bg-accent" aria-label="Has items waiting" />}
+              {approvals > 0 && <span className="absolute top-1 right-4 size-2 rounded-full bg-accent" aria-label="Has items waiting" />}
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content
@@ -79,9 +75,6 @@ export function MobileTabBar() {
                   >
                     <Icon className="size-4 text-muted" aria-hidden="true" />
                     <span className="flex-1">{label}</span>
-                    {to === '/inbox' && unread > 0 && (
-                      <span className="rounded-full bg-accent px-1.5 text-[11px] font-semibold text-accent-ink">{unread}</span>
-                    )}
                     {to === '/approvals' && approvals > 0 && (
                       <span className="rounded-full bg-st-approval px-1.5 text-[11px] font-semibold text-canvas">{approvals}</span>
                     )}

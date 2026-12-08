@@ -33,11 +33,11 @@ describe('CommandPalette', () => {
       </MemoryRouter>,
     );
     const input = await screen.findByPlaceholderText(/type a command/i);
-    fireEvent.change(input, { target: { value: 'inbox' } });
-    expect(screen.getByText('Go to Inbox')).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'settings' } });
+    expect(screen.getByText('Go to Settings')).toBeInTheDocument();
     expect(screen.queryByText('Go to Queue')).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'Enter' });
-    await screen.findByText('/inbox', undefined, { timeout: 2000 });
+    await screen.findByText('/settings/channels', undefined, { timeout: 2000 });
     expect(useUI.getState().paletteOpen).toBe(false);
   });
 

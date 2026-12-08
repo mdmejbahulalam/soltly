@@ -6,7 +6,6 @@ import { applyMediaPatch, type MediaPatch } from '@/lib/media';
 import { applyPatch, type PostPatch } from '@/lib/posts';
 import type { QueueAssignment } from '@/lib/queue';
 import { canReschedule, statusAfterReschedule } from '@/lib/reschedule';
-import { applyInboxPatch, type InboxPatch } from '@/lib/inbox';
 import { isEmail, removeDecision, roleChangeDecision } from '@/lib/team';
 import { PLANS, downgradeBlockers, hasRoom } from '@/lib/billing';
 import { normalizeHex, normalizeHashtag } from '@/lib/brand';
@@ -16,7 +15,6 @@ import type {
   Channel,
   Comment,
   CommentKind,
-  InboxItem,
   Invite,
   MediaAsset,
   NotificationPrefs,
@@ -27,7 +25,7 @@ import type {
   QueueSlot,
   User,
 } from '@/types/domain';
-import { makeBilling, makeBrandKit, makeInbox, makeInvites, makeNotificationPrefs } from './seedSettings';
+import { makeBilling, makeBrandKit, makeInvites, makeNotificationPrefs } from './seedSettings';
 import {
   attachMedia,
   makeChannels,
@@ -55,32 +53,28 @@ const db = {
   comments: makeComments(posts),
   media,
   folders: [...MEDIA_FOLDERS],
-  inbox: [] as InboxItem[],
   invites: makeInvites(),
   prefs: makeNotificationPrefs(),
   brand: makeBrandKit(),
   billing: makeBilling(),
   workspace: { sampleContent: true },
 };
-db.inbox = makeInbox(db.posts);
 
 /** What "sample content off" hides is parked here, so turning it back on restores it. */
-let stash: { posts: Post[]; comments: Comment[]; media: MediaAsset[]; inbox: InboxItem[]; queueSlots: QueueSlot[] } | null = null;
+let stash: { posts: Post[]; comments: Comment[]; media: MediaAsset[]; queueSlots: QueueSlot[] } | null = null;
 
 function setSampleContent(on: boolean) {
   if (on === db.workspace.sampleContent) return;
   if (!on) {
-    stash = { posts: db.posts, comments: db.comments, media: db.media, inbox: db.inbox, queueSlots: db.queueSlots };
+    stash = { posts: db.posts, comments: db.comments, media: db.media, queueSlots: db.queueSlots };
     db.posts = [];
     db.comments = [];
     db.media = [];
-    db.inbox = [];
     db.queueSlots = [];
   } else if (stash) {
     db.posts = [...stash.posts, ...db.posts];
     db.comments = [...stash.comments, ...db.comments];
     db.media = [...stash.media, ...db.media];
-    db.inbox = [...stash.inbox, ...db.inbox];
     db.queueSlots = [...stash.queueSlots, ...db.queueSlots];
     stash = null;
   }
@@ -165,7 +159,11 @@ const forbidden = (message: string) => HttpResponse.json({ message }, { status: 
 /** Who is asking. The client sends `X-User-Id`; with no sign-in yet, anything unknown is the first user. */
 function currentUser(request: Request): User {
   const id = request.headers.get('X-User-Id');
-  return db.users.find((u) => u.id === id) ?? (db.users[0] as User);
+  const known = db.users.find((u) => u.id === id);
+  if (known || !id) return known ?? (db.users[0] as User);
+  // A signed-in account that is not one of the sample people: act with the role the app says it has.
+  const role = roleSchema.safeParse(request.headers.get('X-User-Role'));
+  return { id, name: 'You', role: role.success ? role.data : 'viewer' };
 }
 
 function logComment(postId: string, authorId: string, kind: CommentKind, body: string): Comment {
@@ -716,46 +714,6 @@ const mockHandlers = [
     }
     db.billing.plan = plan;
     return HttpResponse.json({ ...db.billing, usage: usage() });
-  }),
-
-  // ---- Inbox ----
-  http.get('/api/inbox', async () => {
-    await delay(LATENCY_MS);
-    const failed = failRead();
-    if (failed) return failed;
-    return HttpResponse.json(db.inbox);
-  }),
-
-  http.patch('/api/inbox/:id', async ({ params, request }) => {
-    await delay(LATENCY_MS);
-    const failure = simulatedFailure();
-    if (failure) return failure;
-    const index = db.inbox.findIndex((i) => i.id === params.id);
-    const item = db.inbox[index];
-    if (!item) return notFound('Message');
-    const patch = (await request.json()) as InboxPatch;
-    if (patch.resolved !== undefined && !can(currentUser(request).role, 'comment')) {
-      return forbidden("View-only access: you can't resolve messages.");
-    }
-    const updated = applyInboxPatch(item, patch);
-    db.inbox[index] = updated;
-    return HttpResponse.json(updated);
-  }),
-
-  http.post('/api/inbox/:id/replies', async ({ params, request }) => {
-    await delay(LATENCY_MS);
-    const failure = simulatedFailure();
-    if (failure) return failure;
-    const user = currentUser(request);
-    if (!can(user.role, 'comment')) return forbidden("View-only access: you can't reply.");
-    const index = db.inbox.findIndex((i) => i.id === params.id);
-    const item = db.inbox[index];
-    if (!item) return notFound('Message');
-    const { body } = (await request.json()) as { body?: string };
-    if (!body?.trim()) return HttpResponse.json({ message: 'Write something first.' }, { status: 400 });
-    const reply = { id: `r_${crypto.randomUUID()}`, authorId: user.id, body: body.trim(), createdAt: new Date().toISOString() };
-    db.inbox[index] = applyInboxPatch({ ...item, replies: [...item.replies, reply] }, { read: true });
-    return HttpResponse.json(db.inbox[index]);
   }),
 
   // ---- Workspace ----

@@ -1,8 +1,9 @@
 import { create } from 'zustand';
+import type { Account } from '@/lib/account';
 import { roleSchema, type Role, type User } from '@/types/domain';
 
-// There is no sign-in yet. This store stands in for "who is using the app" so
-// role-gated screens can be tried by switching user from the top bar.
+// Who is using the app. On a server with accounts this comes from the signed-in account (setAccount).
+// With no accounts (local development, mock-only), the top bar lets you pick a user to try each role.
 
 const KEY = 'slotly-user';
 const DEFAULT = { userId: 'u_ava', role: 'owner' as Role };
@@ -23,11 +24,16 @@ function load(): { userId: string; role: Role } {
 interface SessionState {
   userId: string;
   role: Role;
+  /** Set when signed in to a server with accounts. */
+  account: Account | null;
+  setAccount: (account: Account) => void;
   setUser: (user: Pick<User, 'id' | 'role'>) => void;
 }
 
 export const useSession = create<SessionState>((set) => ({
   ...load(),
+  account: null,
+  setAccount: (account) => set({ account, userId: account.id, role: account.role }),
   setUser: (user) => {
     try {
       localStorage.setItem(KEY, JSON.stringify({ userId: user.id, role: user.role }));

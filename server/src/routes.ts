@@ -21,15 +21,14 @@ import {
 } from './db.js';
 import { ignoreLocal, localPath, scanLocalMedia } from './localMedia.js';
 import { createBulk, planBulk } from './bulk.js';
-import { authRequired } from './auth.js';
+import { authRequired, userOf } from './auth.js';
 import { aiStatus, getJob, startGeneration, type AiAspect, type AiKind } from './aiGen.js';
 
 type Role = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
 type Action = 'create' | 'schedule' | 'review' | 'comment' | 'manage';
 
-// The same table as src/lib/permissions.ts. On a server with a password (SLOTLY_PASSWORD) everyone who
-// signs in is the owner and the role header is ignored. Without one, the server only listens on
-// localhost and trusts the header, which is what the desktop app and the role switcher use.
+// The same table as src/lib/permissions.ts. On a server with accounts (SLOTLY_PASSWORD) the role is the signed-in account's own and
+// headers are ignored. Without one, the server only listens on localhost and trusts the header, which is what the desktop app uses.
 const ALLOWED: Record<Action, Role[]> = {
   create: ['owner', 'admin', 'editor'],
   schedule: ['owner', 'admin', 'editor'],
@@ -40,7 +39,10 @@ const ALLOWED: Record<Action, Role[]> = {
 const ROLES: Role[] = ['owner', 'admin', 'editor', 'approver', 'viewer'];
 
 function who(req: Request): { id: string; role: Role } {
-  if (authRequired) return { id: String(req.header('X-User-Id') ?? 'owner').slice(0, 80), role: 'owner' };
+  if (authRequired) {
+    const user = userOf(req);
+    return user ? { id: user.id, role: user.role } : { id: 'unknown', role: 'viewer' };
+  }
   const header = String(req.header('X-User-Role') ?? '');
   const role = (ROLES as string[]).includes(header) ? (header as Role) : 'viewer';
   return { id: String(req.header('X-User-Id') ?? 'unknown'), role };

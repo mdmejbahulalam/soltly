@@ -3,8 +3,6 @@ import { can } from './permissions';
 import { roleChangeDecision, isEmail } from './team';
 import { appendHashtags, mergeHashtags, normalizeHashtag, normalizeHex, textOn } from './brand';
 import { downgradeBlockers, meterState, hasRoom } from './billing';
-import { applyInboxPatch, filterInbox, inboxCounts, sentimentOf } from './inbox';
-import type { InboxItem } from '@/types/domain';
 
 describe('manage and billing permissions', () => {
   it('lets admins manage but only the owner handle billing', () => {
@@ -65,27 +63,5 @@ describe('billing helpers', () => {
     const usage = { channels: 5, seats: 2, posts: 10 };
     expect(downgradeBlockers(usage, 'free')).toHaveLength(2);
     expect(downgradeBlockers(usage, 'pro')).toEqual([]);
-  });
-});
-
-describe('inbox helpers', () => {
-  const item = (o: Partial<InboxItem>): InboxItem => ({
-    id: 'i', channelId: 'ch_ig', kind: 'comment', authorName: 'A', authorHandle: '@a', body: 'hi',
-    createdAt: '2026-01-01T00:00:00Z', sentiment: 'neutral', read: false, resolved: false, replies: [], ...o,
-  });
-  it('tags sentiment', () => {
-    expect(sentimentOf('Love this, thanks')).toBe('positive');
-    expect(sentimentOf('This is broken')).toBe('negative');
-    expect(sentimentOf('ok')).toBe('neutral');
-  });
-  it('resolving marks read', () => {
-    expect(applyInboxPatch(item({}), { resolved: true }).read).toBe(true);
-  });
-  it('filters and counts', () => {
-    const items = [item({ id: '1' }), item({ id: '2', kind: 'mention', read: true }), item({ id: '3', resolved: true })];
-    expect(filterInbox(items, { filter: 'all', channelIds: [], query: '' })).toHaveLength(2);
-    expect(filterInbox(items, { filter: 'mentions', channelIds: [], query: '' })).toHaveLength(1);
-    expect(filterInbox(items, { filter: 'resolved', channelIds: [], query: '' })).toHaveLength(1);
-    expect(inboxCounts(items)).toEqual({ all: 2, unread: 1, mentions: 1, resolved: 1 });
   });
 });

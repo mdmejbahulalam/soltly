@@ -1,6 +1,7 @@
 import { can } from '@/lib/permissions';
 import { useSession } from '@/store/session';
 import { Bell, Keyboard, Moon, Plus, Search, Sun } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { useUI } from '@/store/ui';
 import { UserMenu } from './UserMenu';
@@ -15,7 +16,9 @@ export function Topbar() {
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
-      <span className="text-base font-semibold tracking-tight md:hidden">Slotly</span>
+      <Link to="/calendar" aria-label="Slotly home" className="text-base font-semibold tracking-tight md:hidden">
+        Slotly
+      </Link>
 
       <label className="relative hidden max-w-md flex-1 md:block">
         <span className="sr-only">Search posts</span>

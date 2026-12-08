@@ -6,9 +6,17 @@ Slotly runs as **one container** (web app + API + the publisher that sends due p
 
 | Variable | What it is |
 |---|---|
-| `SLOTLY_PASSWORD` | The workspace password (10+ characters). The server refuses to listen publicly without it. |
+| `SLOTLY_PASSWORD` | The **access code** (10+ characters). Turns accounts on, and is needed to create an account, so the public can't sign up. The server refuses to listen publicly without it. |
 | `COMPOSIO_API_KEY` | Developer key from platform.composio.dev. |
 | `FRONTEND_URL` | Your public https address, e.g. `https://slotly.example.com`. Used after connecting a channel. |
+
+Accounts and password reset:
+
+| Variable | What it is |
+|---|---|
+| `PUBLIC_URL` | Your public https address. Password-reset links are built from it (never from the request), and it makes the session cookie `Secure`. **Set it.** |
+| `SLOTLY_OWNER_EMAIL` | The email that becomes the **owner** when it registers. Without it, the first account created is the owner. Everyone else starts as an editor. |
+| `RESEND_API_KEY`, `MAIL_FROM` | Sends reset emails through [Resend](https://resend.com) (`MAIL_FROM` like `Slotly <no-reply@yourdomain.com>`). Without them the reset link is written to the server log instead. |
 
 Optional: `YOUTUBE_PRIVACY` (private/unlisted/public), `YOUTUBE_AUTH_CONFIG_ID`, `FAL_KEY` (AI media), `SLOTLY_MCP_TOKEN` (Claude over MCP at `/mcp`).
 
@@ -40,8 +48,11 @@ After you have a public address, set `FRONTEND_URL` to it and make sure the call
 
 ## Security notes
 
-- Everyone who signs in is the owner; there are no per-person accounts yet. Share the password only with people you trust.
-- Sign-in attempts are rate limited and the session cookie is HttpOnly, SameSite=Lax and signed.
+- Each person has their own account (email + password, hashed with scrypt). Only people who know the access code can register; share it sparingly and change it (restart needed) if it leaks.
+- Roles: the owner and admins can connect or remove social accounts and see the Claude (MCP) settings; editors can create and schedule posts. There is no screen to change another person's role yet.
+- Sign-in, registration, password-reset and password-change attempts are rate limited per address and per account. Reset links last one hour and work once. Changing or resetting a password signs out every other device.
+- Session cookies are random, HttpOnly, SameSite=Lax (and `__Host-`/Secure on https); the server stores only a hash of each. Requests from other websites are refused, and the page is served with a strict Content-Security-Policy.
+- Sign-ins, failures, resets and blocked cross-site requests are written to the server log as `[security]` lines (never passwords or tokens).
 - Back up the `/data` volume (`slotly.db` and `uploads/`).
 - The built-in media-folder feature (`MEDIA_FOLDER`) reads a folder on the server's disk; leave it unset online.
 

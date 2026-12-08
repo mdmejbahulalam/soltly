@@ -5,11 +5,11 @@ import { BrandTab } from './BrandTab';
 import { ClaudeTab } from './ClaudeTab';
 import { ChannelsTab } from './ChannelsTab';
 import { NotificationsTab } from './NotificationsTab';
-import { TeamTab } from './TeamTab';
+import { ProfileTab } from './ProfileTab';
 
 const TABS = [
   { id: 'channels', label: 'Channels', Component: ChannelsTab },
-  { id: 'team', label: 'Team', Component: TeamTab },
+  { id: 'profile', label: 'Profile', Component: ProfileTab },
   { id: 'notifications', label: 'Notifications', Component: NotificationsTab },
   { id: 'brand', label: 'Brand kit', Component: BrandTab },
   { id: 'billing', label: 'Billing', Component: BillingTab },

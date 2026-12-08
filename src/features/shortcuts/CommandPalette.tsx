@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   FileText,
   Image,
-  Inbox,
   Keyboard,
   ListOrdered,
   Moon,
@@ -46,8 +45,7 @@ export function CommandPalette() {
     { id: 'approvals', label: 'Go to Approvals', Icon: CheckCircle2, run: go('/approvals') },
     { id: 'media', label: 'Go to Media library', Icon: Image, run: go('/media') },
     { id: 'analytics', label: 'Go to Analytics', Icon: BarChart3, run: go('/analytics') },
-    { id: 'inbox', label: 'Go to Inbox', Icon: Inbox, run: go('/inbox') },
-    { id: 'settings', label: 'Go to Settings', Icon: Settings, keywords: ['team', 'billing', 'brand'], run: go('/settings/channels') },
+    { id: 'settings', label: 'Go to Settings', Icon: Settings, keywords: ['profile', 'account', 'billing', 'brand'], run: go('/settings/channels') },
   ];
   const actions: Item[] = [
     { id: 'create', label: 'Create post', Icon: Plus, keywords: ['new', 'write'], run: () => openComposer() },

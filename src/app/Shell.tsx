@@ -17,7 +17,6 @@ const TITLES: Record<string, string> = {
   approvals: 'Approvals',
   media: 'Media library',
   analytics: 'Analytics',
-  inbox: 'Inbox',
   settings: 'Settings',
   onboarding: 'Connect a channel',
 };

@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   FileText,
   Image,
-  Inbox,
   ListOrdered,
   PanelLeftClose,
   PanelLeftOpen,
@@ -12,9 +11,8 @@ import {
   Settings,
   type LucideIcon,
 } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
-import { useChannels, useInbox, usePosts } from '@/api/client';
-import { unreadCount } from '@/lib/inbox';
+import { Link, NavLink } from 'react-router-dom';
+import { useChannels, usePosts } from '@/api/client';
 import { Button } from '@/components/ui/Button';
 import { PlatformGlyph } from '@/components/ui/PlatformGlyph';
 import { cn } from '@/lib/cn';
@@ -35,7 +33,6 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/approvals', label: 'Approvals', Icon: CheckCircle2 },
   { to: '/media', label: 'Media library', Icon: Image },
   { to: '/analytics', label: 'Analytics', Icon: BarChart3 },
-  { to: '/inbox', label: 'Inbox', Icon: Inbox },
   { to: '/settings/channels', label: 'Settings', Icon: Settings },
 ];
 
@@ -47,8 +44,6 @@ export function Sidebar() {
   const { data: channels = [] } = useChannels();
   const { data: posts = [] } = usePosts();
   const approvals = posts.filter((p) => p.status === 'needs_approval').length;
-  const { data: inbox = [] } = useInbox();
-  const unread = unreadCount(inbox);
 
   return (
     <aside
@@ -59,10 +54,12 @@ export function Sidebar() {
       )}
     >
       <div className={cn('flex h-14 items-center gap-2 px-4', collapsed && 'justify-center px-0')}>
-        <span className="flex size-8 items-center justify-center rounded-ctl bg-accent text-sm font-bold text-accent-ink">
-          S
-        </span>
-        {!collapsed && <span className="text-base font-semibold tracking-tight">Slotly</span>}
+        <Link to="/calendar" aria-label="Slotly home" title="Slotly home" className="flex items-center gap-2 rounded-ctl">
+          <span className="flex size-8 items-center justify-center rounded-ctl bg-accent text-sm font-bold text-accent-ink">
+            S
+          </span>
+          {!collapsed && <span className="text-base font-semibold tracking-tight">Slotly</span>}
+        </Link>
       </div>
 
       {canCreate && <div className="px-3 pb-2">
@@ -95,17 +92,6 @@ export function Sidebar() {
           >
             <Icon className="size-[18px] shrink-0" aria-hidden="true" />
             {!collapsed && <span className="flex-1 truncate">{label}</span>}
-            {to === '/inbox' && unread > 0 && (
-              <span
-                className={cn(
-                  'rounded-full bg-accent px-1.5 text-[11px] font-semibold text-accent-ink',
-                  collapsed && 'absolute translate-x-3 -translate-y-3',
-                )}
-                aria-label={`${unread} unread`}
-              >
-                {unread}
-              </span>
-            )}
             {to === '/approvals' && approvals > 0 && (
               <span
                 className={cn(

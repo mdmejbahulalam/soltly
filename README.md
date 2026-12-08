@@ -6,7 +6,7 @@ Design and build specs: [design-prompt.md](design-prompt.md), [build-prompt-reac
 
 ## Publishing online
 
-See [DEPLOY.md](DEPLOY.md): a Dockerfile, a password sign-in and the settings a public server needs.
+See [DEPLOY.md](DEPLOY.md): a Dockerfile, per-person accounts (sign in, register, forgot password) and the settings a public server needs.
 
 ## Run
 

@@ -2,7 +2,6 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import ApprovalsPage from '@/features/approvals/ApprovalsPage';
 import CalendarPage from '@/features/calendar/CalendarPage';
 import DraftsPage from '@/features/drafts/DraftsPage';
-import InboxPage from '@/features/inbox/InboxPage';
 import MediaPage from '@/features/media/MediaPage';
 import OnboardingPage from '@/features/onboarding/OnboardingPage';
 import QueuePage from '@/features/queue/QueuePage';
@@ -24,10 +23,11 @@ export const router = createBrowserRouter([
         path: '/analytics',
         lazy: async () => ({ Component: (await import('@/features/analytics/AnalyticsPage')).default }),
       },
-      { path: '/inbox', element: <InboxPage /> },
       { path: '/settings', element: <Navigate to="/settings/channels" replace /> },
       { path: '/settings/:tab', element: <SettingsPage /> },
       { path: '/onboarding', element: <OnboardingPage /> },
+      // Already signed in: the account pages have nothing to show, and unknown addresses go home.
+      { path: '*', element: <Navigate to="/calendar" replace /> },
     ],
   },
 ]);

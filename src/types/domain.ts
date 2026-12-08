@@ -250,38 +250,6 @@ export const billingSchema = z.object({
 });
 export type Billing = z.infer<typeof billingSchema>;
 
-// ---- Inbox ----------------------------------------------------------------------------
-
-export const sentimentSchema = z.enum(['positive', 'neutral', 'negative']);
-export type Sentiment = z.infer<typeof sentimentSchema>;
-
-export const inboxReplySchema = z.object({
-  id: z.string(),
-  authorId: z.string(),
-  body: z.string(),
-  createdAt: z.string(),
-});
-export type InboxReply = z.infer<typeof inboxReplySchema>;
-
-/** A comment on one of our posts, or a mention of us elsewhere, with our replies to it. */
-export const inboxItemSchema = z.object({
-  id: z.string(),
-  channelId: z.string(),
-  kind: z.enum(['comment', 'mention']),
-  authorName: z.string(),
-  authorHandle: z.string(),
-  body: z.string(),
-  /** The post a comment is on, with a snippet so the thread makes sense by itself. */
-  postId: z.string().optional(),
-  postCaption: z.string().optional(),
-  createdAt: z.string(),
-  sentiment: sentimentSchema,
-  read: z.boolean(),
-  resolved: z.boolean(),
-  replies: z.array(inboxReplySchema),
-});
-export type InboxItem = z.infer<typeof inboxItemSchema>;
-
 // ---- Workspace -------------------------------------------------------------------------
 
 export const workspaceSchema = z.object({

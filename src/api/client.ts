@@ -3,7 +3,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import type { DateRange } from '@/lib/analytics';
-import { applyInboxPatch, type InboxPatch } from '@/lib/inbox';
 import { applyMediaPatch, type MediaPatch } from '@/lib/media';
 import { applyPatch, type PostPatch } from '@/lib/posts';
 import type { QueueAssignment } from '@/lib/queue';
@@ -17,8 +16,6 @@ import {
   channelSchema,
   commentSchema,
   heatmapSchema,
-  inboxItemSchema,
-  inviteSchema,
   mediaAssetSchema,
   notificationPrefsSchema,
   postPerformanceSchema,
@@ -29,12 +26,10 @@ import {
   type BrandKit,
   type Channel,
   type Comment,
-  type InboxItem,
   type MediaAsset,
   type NotificationPrefs,
   type Platform,
   type PlanId,
-  type Role,
   type Post,
   type PostStatus,
   type QueueSlot,
@@ -558,54 +553,6 @@ export function useSetChannelHealth() {
   });
 }
 
-// ---- Team -------------------------------------------------------------------
-
-export const useInvites = () =>
-  useQuery({ queryKey: ['invites'], queryFn: () => request('/api/invites', z.array(inviteSchema)) });
-
-export function useInvite() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { email: string; role: Role }) =>
-      request('/api/invites', inviteSchema, { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['invites'] });
-      void queryClient.invalidateQueries({ queryKey: ['billing'] });
-    },
-  });
-}
-
-export function useCancelInvite() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => request(`/api/invites/${id}`, okSchema, { method: 'DELETE' }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['invites'] });
-      void queryClient.invalidateQueries({ queryKey: ['billing'] });
-    },
-  });
-}
-
-export function useChangeRole() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, role }: { id: string; role: Role }) =>
-      request(`/api/users/${id}`, userSchema, { method: 'PATCH', body: JSON.stringify({ role }) }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users'] }),
-  });
-}
-
-export function useRemoveMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => request(`/api/users/${id}`, okSchema, { method: 'DELETE' }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['users'] });
-      void queryClient.invalidateQueries({ queryKey: ['billing'] });
-    },
-  });
-}
-
 // ---- Notifications, brand kit, billing, workspace ------------------------------
 
 export const useNotificationPrefs = () =>
@@ -663,41 +610,6 @@ export function useSetSampleContent() {
     mutationFn: (sampleContent: boolean) =>
       request('/api/workspace', workspaceSchema, { method: 'PUT', body: JSON.stringify({ sampleContent }) }),
     onSuccess: () => queryClient.invalidateQueries(),
-  });
-}
-
-// ---- Inbox ------------------------------------------------------------------
-
-export const useInbox = () =>
-  useQuery({ queryKey: ['inbox'], queryFn: () => request('/api/inbox', z.array(inboxItemSchema)) });
-
-export function useUpdateInboxItem() {
-  const queryClient = useQueryClient();
-  const replace = (old: InboxItem[] | undefined, next: InboxItem) => old?.map((i) => (i.id === next.id ? next : i));
-  return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: InboxPatch }) =>
-      request(`/api/inbox/${id}`, inboxItemSchema, { method: 'PATCH', body: JSON.stringify(patch) }),
-    onMutate: async ({ id, patch }) => {
-      await queryClient.cancelQueries({ queryKey: ['inbox'] });
-      const previous = queryClient.getQueryData<InboxItem[]>(['inbox'])?.find((i) => i.id === id);
-      if (previous) queryClient.setQueryData<InboxItem[]>(['inbox'], (old) => replace(old, applyInboxPatch(previous, patch)));
-      return { previous };
-    },
-    onError: (_e, _i, context) => {
-      const original = context?.previous;
-      if (original) queryClient.setQueryData<InboxItem[]>(['inbox'], (old) => replace(old, original));
-    },
-    onSuccess: (item) => queryClient.setQueryData<InboxItem[]>(['inbox'], (old) => replace(old, item)),
-  });
-}
-
-export function useReplyToInboxItem() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: string }) =>
-      request(`/api/inbox/${id}/replies`, inboxItemSchema, { method: 'POST', body: JSON.stringify({ body }) }),
-    onSuccess: (item) =>
-      queryClient.setQueryData<InboxItem[]>(['inbox'], (old) => old?.map((i) => (i.id === item.id ? item : i))),
   });
 }
 
