@@ -48,7 +48,13 @@ db.exec(`
     role TEXT NOT NULL,
     pw_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    email_verified INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS email_verifications (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
   );
   -- Only a hash of each session token is stored, so a copy of the database can't be used to sign in.
   CREATE TABLE IF NOT EXISTS sessions (
@@ -64,6 +70,13 @@ db.exec(`
     expires_at INTEGER NOT NULL
   );
 `);
+// Databases made before email verification existed: add the column and treat the people already in as verified.
+try {
+  db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0');
+  db.exec('UPDATE users SET email_verified = 1');
+} catch {
+  /* the column is already there */
+}
 db.prepare(`INSERT OR IGNORE INTO folders (name) VALUES ('Unsorted')`).run();
 
 export interface PostRow {

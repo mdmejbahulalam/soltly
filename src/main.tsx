@@ -39,7 +39,7 @@ function showApp() {
 // Ask the server who is signed in. No server (mock-only dev) or no accounts turned on means "go ahead".
 fetchMe().then(async (me) => {
   if (me?.authRequired && !me.authenticated) {
-    root.render(<AuthPages hasUsers={me.hasUsers !== false} />);
+    root.render(<AuthPages />);
     return;
   }
   if (me?.user) useSession.getState().setAccount(me.user);

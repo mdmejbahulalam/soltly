@@ -5,8 +5,9 @@
  * HttpOnly cookie holding a random token; only a hash of that token is stored, so sessions can be
  * revoked (sign out, password change, password reset) and a copy of the database can't be replayed.
  *
- * SLOTLY_PASSWORD turns this on. It doubles as the access code needed to create an account, so the
- * public can't register. With no SLOTLY_PASSWORD the server only starts on a loopback address (the
+ * SLOTLY_PASSWORD turns this on (its value is no longer asked for at sign-up). Anyone can register, but must
+ * confirm their email by clicking a link before they can sign in. New people start read-only; only the owner
+ * email (SLOTLY_OWNER_EMAIL) becomes the owner. With no SLOTLY_PASSWORD the server only starts on a loopback address (the
  * desktop app and local development), where it keeps behaving as before with no sign-in.
  */
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
@@ -32,6 +33,7 @@ const OWNER_EMAIL = (process.env.SLOTLY_OWNER_EMAIL ?? '').trim().toLowerCase();
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? '').trim().replace(/\/$/, '');
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 const RESET_MS = 60 * 60 * 1000;
+const VERIFY_MS = 24 * 60 * 60 * 1000;
 
 /** Calls the MCP bridge makes to this same process carry this per-run secret instead of a cookie. */
 export const INTERNAL_KEY = randomBytes(24).toString('hex');
@@ -138,6 +140,8 @@ const registerAll = new Limiter(100, HOUR, 2);
 const forgotIp = new Limiter(5, MIN15);
 const forgotEmail = new Limiter(3, HOUR);
 const resetIp = new Limiter(10, MIN15);
+const verifyIp = new Limiter(10, MIN15);
+const verifyEmailSends = new Limiter(3, HOUR); // verification emails per address, so nobody can be mail-bombed
 const secretIp = new Limiter(8, MIN15); // wrong current password on profile / change-password
 
 // ---- Sessions ---------------------------------------------------------------------------------
@@ -146,9 +150,10 @@ const userRow = (row: Record<string, unknown> | undefined): AuthUser | undefined
   row ? { id: String(row.id), email: String(row.email), name: String(row.name), role: row.role as Role } : undefined;
 
 const userById = (id: string) => userRow(db.prepare('SELECT id,email,name,role FROM users WHERE id = ?').get(id));
-const userByEmail = (email: string) => db.prepare('SELECT id,email,name,role,pw_hash FROM users WHERE email = ?').get(email) as
-  | (AuthUser & { pw_hash: string })
-  | undefined;
+const userByEmail = (email: string) =>
+  db.prepare('SELECT id,email,name,role,pw_hash,email_verified FROM users WHERE email = ?').get(email) as
+    | (AuthUser & { pw_hash: string; email_verified: number })
+    | undefined;
 
 function cookieName(secure: boolean) {
   return secure ? '__Host-slotly_session' : 'slotly_session';
@@ -318,42 +323,103 @@ export function authRoutes(): express.Router {
 
   r.get('/me', (req, res) => void res.json(state(req)));
 
+  /** Sends a fresh confirm-your-email link (24 hours, one use). Any older link for this person stops working. */
+  const sendVerification = (user: { id: string; email: string; name: string }) => {
+    db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(user.id);
+    const token = randomBytes(32).toString('base64url');
+    db.prepare('INSERT INTO email_verifications (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha256(token), user.id, Date.now() + VERIFY_MS);
+    const base = PUBLIC_URL || `http://localhost:${process.env.PORT ?? 5173}`;
+    void sendMail(
+      user.email,
+      'Confirm your email for Slotly',
+      `Hi ${user.name},\n\nConfirm your email address to finish creating your Slotly account. Open this link within 24 hours:\n\n${base}/verify-email?token=${token}\n\nIf you didn't sign up, ignore this email and nothing happens.`,
+    );
+  };
+  const CHECK_EMAIL = { message: 'Check your email for a link to confirm your address, then sign in.' };
+
   r.post('/register', async (req, res) => {
     if (!authRequired) return msg(res, 400, 'Accounts are not turned on for this server.');
+    if (!mailConfigured && !logResetLinks) return msg(res, 503, 'Sign-up is not available yet: this server cannot send email.');
     const ip = clientIp(req);
     if (registerIp.blocked(ip) || registerAll.blocked('all')) return msg(res, 429, 'Too many tries. Wait a while and try again.');
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = normEmail(body.email);
     const name = cleanName(body.name);
     const password = text(body.password, 400);
-    if (!safeEqual(text(body.accessCode), accessCode)) {
-      registerIp.hit(ip);
-      registerAll.hit('all');
-      audit('register_bad_code', req);
-      return msg(res, 403, 'That access code is not right. Ask the workspace owner for it.');
-    }
     if (!name) return msg(res, 400, 'Enter your name.');
     if (email.length > 254 || !EMAIL.test(email)) return msg(res, 400, 'Enter a valid email address.');
     const weak = passwordProblem(password, email);
     if (weak) return msg(res, 400, weak);
-    registerIp.hit(ip); // a valid code still counts, so one address can't create accounts without limit
-    if (userByEmail(email)) return msg(res, 409, 'There is already an account with that email. Sign in instead.');
+    registerIp.hit(ip);
+    registerAll.hit('all');
     try {
-      // Never a second owner: once one exists, everyone else is an editor, whatever email they claim.
-      const owners = (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner'").get() as { n: number }).n;
-      const count = (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
-      const wantsOwner = OWNER_EMAIL ? email === OWNER_EMAIL : count === 0;
-      const role: Role = wantsOwner && owners === 0 ? 'owner' : 'editor';
-      const id = `u_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const existing = userByEmail(email);
+      // Same answer whether or not the address already has an account, so sign-up can't be used to find who is registered.
+      if (existing?.email_verified) {
+        audit('register_existing', req, { userId: existing.id });
+        return void res.status(201).json(CHECK_EMAIL);
+      }
+      const hash = await hashPassword(password);
       const at = nowIso();
-      db.prepare('INSERT INTO users (id,email,name,role,pw_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(id, email, name, role, await hashPassword(password), at, at);
-      startSession(req, res, id);
-      audit('register', req, { userId: id, role });
-      res.status(201).json({ authRequired, authenticated: true, hasUsers: true, user: { id, email, name, role } });
+      let id: string;
+      if (existing) {
+        // Still unconfirmed: the latest sign-up wins, so someone who typed the address first can't hold on to it.
+        id = existing.id;
+        db.prepare('UPDATE users SET name = ?, pw_hash = ?, updated_at = ? WHERE id = ?').run(name, hash, at, id);
+      } else {
+        id = `u_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        // Read-only until the email is confirmed; the real role is decided then.
+        db.prepare('INSERT INTO users (id,email,name,role,pw_hash,created_at,updated_at,email_verified) VALUES (?,?,?,?,?,?,?,0)').run(id, email, name, 'viewer', hash, at, at);
+      }
+      if (!verifyEmailSends.blocked(email)) {
+        verifyEmailSends.hit(email);
+        sendVerification({ id, email, name });
+      }
+      audit('register', req, { userId: id });
+      res.status(201).json(CHECK_EMAIL);
     } catch (error) {
       if (error instanceof Busy) return busy(res);
       throw error;
     }
+  });
+
+  r.post('/verify-email', (req, res) => {
+    if (!authRequired) return msg(res, 400, 'Accounts are not turned on for this server.');
+    const ip = clientIp(req);
+    if (verifyIp.blocked(ip)) return msg(res, 429, 'Too many tries. Wait a few minutes and try again.');
+    const token = text((req.body as Record<string, unknown> | undefined)?.token, 100);
+    const row = token
+      ? (db.prepare('SELECT user_id FROM email_verifications WHERE token_hash = ? AND expires_at > ?').get(sha256(token), Date.now()) as { user_id: string } | undefined)
+      : undefined;
+    if (!row) {
+      verifyIp.hit(ip);
+      return msg(res, 400, 'This link is not valid any more. Sign in to get a new one.');
+    }
+    const user = userById(row.user_id);
+    if (!user) return msg(res, 400, 'This link is not valid any more.');
+    // Only now, with the inbox proven, can an account be the owner. Never a second one.
+    const owners = (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND email_verified = 1").get() as { n: number }).n;
+    const wantsOwner = OWNER_EMAIL ? user.email === OWNER_EMAIL : true;
+    const role: Role = user.role === 'owner' || (wantsOwner && owners === 0) ? 'owner' : user.role === 'viewer' ? 'viewer' : user.role;
+    db.prepare('UPDATE users SET email_verified = 1, role = ?, updated_at = ? WHERE id = ?').run(role, nowIso(), user.id);
+    db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(user.id);
+    startSession(req, res, user.id);
+    audit('email_verified', req, { userId: user.id, role });
+    res.json({ authRequired, authenticated: true, hasUsers: true, user: { ...user, role } });
+  });
+
+  r.post('/resend-verification', (req, res) => {
+    if (!authRequired) return msg(res, 400, 'Accounts are not turned on for this server.');
+    const ip = clientIp(req);
+    const email = normEmail((req.body as Record<string, unknown> | undefined)?.email).slice(0, 254);
+    if (forgotIp.blocked(ip) || verifyEmailSends.blocked(email)) return void res.json(CHECK_EMAIL);
+    forgotIp.hit(ip);
+    const user = EMAIL.test(email) ? userByEmail(email) : undefined;
+    if (user && !user.email_verified && (mailConfigured || logResetLinks)) {
+      verifyEmailSends.hit(email);
+      sendVerification(user);
+    }
+    res.json(CHECK_EMAIL);
   });
 
   r.post('/login', async (req, res) => {
@@ -375,6 +441,9 @@ export function authRoutes(): express.Router {
         loginAll.hit('all');
         audit('login_failed', req, { email: email.slice(0, 80) });
         return msg(res, 401, 'The email or password is not right.');
+      }
+      if (!user.email_verified) {
+        return void res.status(403).json({ message: 'Confirm your email first. We sent you a link when you signed up.', needsVerification: true });
       }
       loginEmail.clear(email);
       startSession(req, res, user.id);
@@ -522,6 +591,9 @@ export function authRoutes(): express.Router {
     const t = Date.now();
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(t);
     db.prepare('DELETE FROM password_resets WHERE expires_at < ?').run(t);
+    db.prepare('DELETE FROM email_verifications WHERE expires_at < ?').run(t);
+    // Sign-ups nobody confirmed within a week.
+    db.prepare("DELETE FROM users WHERE email_verified = 0 AND created_at < ?").run(new Date(t - 7 * 24 * 60 * 60 * 1000).toISOString());
   };
   sweep();
   setInterval(sweep, 60 * 60 * 1000).unref();
