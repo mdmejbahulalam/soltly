@@ -7,7 +7,7 @@ import { applyPatch, type PostPatch } from '@/lib/posts';
 import type { QueueAssignment } from '@/lib/queue';
 import { canReschedule, statusAfterReschedule } from '@/lib/reschedule';
 import { applyInboxPatch, type InboxPatch } from '@/lib/inbox';
-import { isEmail, roleChangeDecision } from '@/lib/team';
+import { isEmail, removeDecision, roleChangeDecision } from '@/lib/team';
 import { PLANS, downgradeBlockers, hasRoom } from '@/lib/billing';
 import { normalizeHex, normalizeHashtag } from '@/lib/brand';
 import { platformSchema, roleSchema } from '@/types/domain';
@@ -636,6 +636,18 @@ const mockHandlers = [
     if (!decision.allowed) return forbidden(decision.reason);
     target.role = next.data;
     return HttpResponse.json(target);
+  }),
+
+  http.delete('/api/users/:id', async ({ params, request }) => {
+    await delay(LATENCY_MS);
+    const failure = simulatedFailure();
+    if (failure) return failure;
+    const target = db.users.find((u) => u.id === params.id);
+    if (!target) return notFound('Person');
+    const decision = removeDecision(currentUser(request), target);
+    if (!decision.allowed) return forbidden(decision.reason);
+    db.users = db.users.filter((u) => u.id !== target.id);
+    return HttpResponse.json({ ok: true });
   }),
 
   // ---- Notifications ----

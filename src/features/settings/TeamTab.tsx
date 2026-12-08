@@ -1,14 +1,14 @@
 import { Mail, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { useBilling, useCancelInvite, useChangeRole, useInvite, useInvites, useUsers } from '@/api/client';
+import { useBilling, useCancelInvite, useChangeRole, useInvite, useInvites, useRemoveMember, useUsers } from '@/api/client';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { LoadError } from '@/components/ui/LoadError';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { hasRoom, PLANS } from '@/lib/billing';
 import { CAPABILITIES, can, ROLE_LABEL, ROLES } from '@/lib/permissions';
-import { ASSIGNABLE_ROLES, isEmail, roleChangeDecision } from '@/lib/team';
+import { ASSIGNABLE_ROLES, isEmail, removeDecision, roleChangeDecision } from '@/lib/team';
 import { useSession } from '@/store/session';
 import { toast } from '@/store/toasts';
 import type { Role } from '@/types/domain';
@@ -20,6 +20,7 @@ export function TeamTab() {
   const invite = useInvite();
   const cancel = useCancelInvite();
   const changeRole = useChangeRole();
+  const removeMember = useRemoveMember();
   const meId = useSession((s) => s.userId);
   const meRole = useSession((s) => s.role);
   const me = { id: meId, role: meRole };
@@ -101,6 +102,23 @@ export function TeamTab() {
                     </select>
                   ) : (
                     <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium">{ROLE_LABEL[u.role]}</span>
+                  )}
+                  {manage && removeDecision(me, u).allowed && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Remove ${u.name}`}
+                      disabled={removeMember.isPending}
+                      onClick={() => {
+                        if (!window.confirm(`Remove ${u.name} from the workspace? They will lose access.`)) return;
+                        removeMember.mutate(u.id, {
+                          onSuccess: () => toast({ title: `${u.name} was removed` }),
+                          onError: (err) => toast({ title: "Couldn't remove them", description: err.message }),
+                        });
+                      }}
+                    >
+                      Remove
+                    </Button>
                   )}
                 </li>
               );

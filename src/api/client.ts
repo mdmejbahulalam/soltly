@@ -595,6 +595,17 @@ export function useChangeRole() {
   });
 }
 
+export function useRemoveMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request(`/api/users/${id}`, okSchema, { method: 'DELETE' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
+      void queryClient.invalidateQueries({ queryKey: ['billing'] });
+    },
+  });
+}
+
 // ---- Notifications, brand kit, billing, workspace ------------------------------
 
 export const useNotificationPrefs = () =>

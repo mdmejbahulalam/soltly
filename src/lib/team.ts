@@ -25,6 +25,15 @@ export function roleChangeDecision(
   return { allowed: true };
 }
 
+/** Who may remove whom. Same rules as roles: nobody removes themselves or the owner, and only the owner removes admins. */
+export function removeDecision(actor: { id: string; role: Role }, target: { id: string; role: Role }): Decision {
+  if (!can(actor.role, 'manage')) return { allowed: false, reason: 'Only admins and the owner can remove people.' };
+  if (actor.id === target.id) return { allowed: false, reason: "You can't remove yourself." };
+  if (target.role === 'owner') return { allowed: false, reason: "The owner can't be removed." };
+  if (target.role === 'admin' && actor.role !== 'owner') return { allowed: false, reason: 'Only the owner can remove admins.' };
+  return { allowed: true };
+}
+
 /** Loose on purpose: a real check is the invite email arriving. */
 export function isEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
