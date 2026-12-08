@@ -443,7 +443,8 @@ export function authRoutes(): express.Router {
     }
     try {
       const user = userByEmail(email);
-      const ok = await verifyPassword(password, user?.pw_hash ?? (await getDummyHash()));
+      // Unknown emails and sign-ups with no password yet are compared against a dummy hash, so every failure takes as long.
+      const ok = await verifyPassword(password, user?.pw_hash.startsWith('scrypt$') ? user.pw_hash : await getDummyHash());
       if (!user || !ok || !user.email_verified) {
         loginIp.hit(ip);
         loginEmail.hit(email);
