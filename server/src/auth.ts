@@ -78,6 +78,7 @@ const MAX_TRACKED = 5000;
 // Guesses from all addresses together, so rotating addresses (or a spoofed header) can't enable unlimited tries.
 const GLOBAL_MAX = 60;
 let globalFails = { count: 0, resetAt: 0 };
+let throttle: Promise<unknown> = Promise.resolve();
 
 export function authRoutes(): express.Router {
   const r = express.Router();
@@ -87,14 +88,17 @@ export function authRoutes(): express.Router {
     res.json({ authRequired, authenticated: isAuthenticated(req) });
   });
 
-  r.post('/login', express.json({ limit: '4kb' }), (req: Request, res: Response) => {
+  r.post('/login', express.json({ limit: '4kb' }), async (req: Request, res: Response) => {
     if (!authRequired) return void res.json({ authRequired, authenticated: true });
     const key = req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const now = Date.now();
     if (globalFails.resetAt <= now) globalFails = { count: 0, resetAt: now + WINDOW_MS };
+    // Under a flood of wrong guesses, every attempt waits its turn (about one per 1.5s overall). Nobody is
+    // turned away, so an attacker can't lock the owner out, but guessing is capped at a crawl.
     if (globalFails.count >= GLOBAL_MAX) {
-      res.status(429).json({ message: 'Too many tries. Wait a few minutes and try again.' });
-      return;
+      const turn = throttle.then(() => new Promise((r) => setTimeout(r, 1500)));
+      throttle = turn;
+      await turn;
     }
     const slot = attempts.get(key);
     if (slot && slot.resetAt > now && slot.count >= MAX_TRIES) {
