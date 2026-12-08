@@ -267,12 +267,15 @@ export const requireManager: RequestHandler = (req, res, next) => {
 
 // ---- Email ------------------------------------------------------------------------------------
 
+const mailConfigured = !!(process.env.RESEND_API_KEY?.trim() && process.env.MAIL_FROM?.trim());
+// Reset links are credentials, so they only go to the log when the owner explicitly opts in (no mail provider yet).
+const logResetLinks = process.env.SLOTLY_LOG_RESET_LINKS === 'true';
+
 async function sendMail(to: string, subject: string, text: string): Promise<void> {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.MAIL_FROM?.trim();
   if (!key || !from) {
-    // No mail provider yet: the link goes to the server log so the owner can pass it on.
-    console.log(`[mail] No mail provider set (RESEND_API_KEY, MAIL_FROM). To: ${to}\n${subject}\n${text}`);
+    if (logResetLinks) console.log(`[mail] SLOTLY_LOG_RESET_LINKS is on. To: ${to}\n${subject}\n${text}`);
     return;
   }
   try {
@@ -397,7 +400,9 @@ export function authRoutes(): express.Router {
     forgotIp.hit(ip);
     forgotEmail.hit(email);
     const user = EMAIL.test(email) ? userByEmail(email) : undefined;
-    if (user) {
+    if (user && !mailConfigured && !logResetLinks) {
+      console.warn('[mail] Password reset requested, but no mail provider is set (RESEND_API_KEY, MAIL_FROM), so no link was made.');
+    } else if (user) {
       db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(user.id);
       db.prepare('DELETE FROM password_resets WHERE expires_at < ?').run(Date.now());
       const token = randomBytes(32).toString('base64url');

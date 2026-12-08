@@ -16,7 +16,7 @@ Accounts and password reset:
 |---|---|
 | `PUBLIC_URL` | Your public https address. Password-reset links are built from it (never from the request), and it makes the session cookie `Secure`. **Set it.** |
 | `SLOTLY_OWNER_EMAIL` | The email that becomes the **owner** when it registers. Without it, the first account created is the owner. Everyone else starts as an editor. |
-| `RESEND_API_KEY`, `MAIL_FROM` | Sends reset emails through [Resend](https://resend.com) (`MAIL_FROM` like `Slotly <no-reply@yourdomain.com>`). Without them the reset link is written to the server log instead. |
+| `RESEND_API_KEY`, `MAIL_FROM` | Sends reset emails through [Resend](https://resend.com) (`MAIL_FROM` like `Slotly <no-reply@yourdomain.com>`). Without them password reset is off (set `SLOTLY_LOG_RESET_LINKS=true` to write links to the log temporarily; they are credentials). |
 
 Optional: `YOUTUBE_PRIVACY` (private/unlisted/public), `YOUTUBE_AUTH_CONFIG_ID`, `FAL_KEY` (AI media), `SLOTLY_MCP_TOKEN` (Claude over MCP at `/mcp`).
 
