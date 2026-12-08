@@ -80,6 +80,7 @@ const GLOBAL_MAX = 60;
 let globalFails = { count: 0, resetAt: 0 };
 let throttle: Promise<unknown> = Promise.resolve();
 let waiting = 0;
+const waitingByIp = new Map<string, number>();
 const MAX_WAITING = 20;
 
 export function authRoutes(): express.Router {
@@ -99,16 +100,20 @@ export function authRoutes(): express.Router {
     // capped: when it is full, new attempts get an immediate 429, so guessing stays slow and memory stays bounded.
     // (If a flood ever locks you out, it clears within minutes, or restart the server after changing the password.)
     if (globalFails.count >= GLOBAL_MAX) {
-      if (waiting >= MAX_WAITING) {
+      if (waiting >= MAX_WAITING || (waitingByIp.get(key) ?? 0) >= 2) {
         res.setHeader('Retry-After', '60');
         res.status(429).json({ message: 'Too many tries. Wait a few minutes and try again.' });
         return;
       }
       waiting += 1;
+      waitingByIp.set(key, (waitingByIp.get(key) ?? 0) + 1);
       const turn = throttle.then(() => new Promise((r) => setTimeout(r, 1500)));
       throttle = turn;
       await turn;
       waiting -= 1;
+      const left = (waitingByIp.get(key) ?? 1) - 1;
+      if (left > 0) waitingByIp.set(key, left);
+      else waitingByIp.delete(key);
     }
     now = Date.now();
     const slot = attempts.get(key);
