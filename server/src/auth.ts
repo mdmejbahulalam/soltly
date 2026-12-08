@@ -79,6 +79,8 @@ const MAX_TRACKED = 5000;
 const GLOBAL_MAX = 60;
 let globalFails = { count: 0, resetAt: 0 };
 let throttle: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+const MAX_WAITING = 20;
 
 export function authRoutes(): express.Router {
   const r = express.Router();
@@ -91,15 +93,24 @@ export function authRoutes(): express.Router {
   r.post('/login', express.json({ limit: '4kb' }), async (req: Request, res: Response) => {
     if (!authRequired) return void res.json({ authRequired, authenticated: true });
     const key = req.ip ?? req.socket.remoteAddress ?? 'unknown';
-    const now = Date.now();
+    let now = Date.now();
     if (globalFails.resetAt <= now) globalFails = { count: 0, resetAt: now + WINDOW_MS };
-    // Under a flood of wrong guesses, every attempt waits its turn (about one per 1.5s overall). Nobody is
-    // turned away, so an attacker can't lock the owner out, but guessing is capped at a crawl.
+    // Under a flood of wrong guesses, attempts queue up and are handled about one per 1.5s overall. The line is
+    // capped: when it is full, new attempts get an immediate 429, so guessing stays slow and memory stays bounded.
+    // (If a flood ever locks you out, it clears within minutes, or restart the server after changing the password.)
     if (globalFails.count >= GLOBAL_MAX) {
+      if (waiting >= MAX_WAITING) {
+        res.setHeader('Retry-After', '60');
+        res.status(429).json({ message: 'Too many tries. Wait a few minutes and try again.' });
+        return;
+      }
+      waiting += 1;
       const turn = throttle.then(() => new Promise((r) => setTimeout(r, 1500)));
       throttle = turn;
       await turn;
+      waiting -= 1;
     }
+    now = Date.now();
     const slot = attempts.get(key);
     if (slot && slot.resetAt > now && slot.count >= MAX_TRIES) {
       res.status(429).json({ message: 'Too many tries. Wait a few minutes and try again.' });
