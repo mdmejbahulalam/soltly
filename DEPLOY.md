@@ -30,7 +30,7 @@ Put it behind https (a host's built-in TLS, Caddy, Cloudflare Tunnel...). The co
 ## On a platform (Render, Railway, Fly.io...)
 
 - Deploy from this repo using the `Dockerfile`.
-- Attach a persistent disk/volume mounted at `/data`.
+- Attach a Railway volume mounted at `/data` (the Dockerfile has no VOLUME line because Railway rejects it).
 - Set the environment variables above, plus `TRUST_PROXY=true`. Keep the instance count at 1.
 - Health check path: `/api/health`.
 
