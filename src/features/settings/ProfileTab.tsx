@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
-import { AccountError, changePassword, isEmail, passwordProblem, updateProfile } from '@/lib/account';
+import { AccountError, changePassword, passwordProblem, updateProfile } from '@/lib/account';
 import { ROLE_LABEL } from '@/lib/permissions';
 import { useSession } from '@/store/session';
 import { toast } from '@/store/toasts';
@@ -53,23 +53,18 @@ function Details() {
   const account = useSession((s) => s.account)!;
   const setAccount = useSession((s) => s.setAccount);
   const [name, setName] = useState(account.name);
-  const [email, setEmail] = useState(account.email);
-  const [current, setCurrent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const emailChanged = email.trim().toLowerCase() !== account.email;
-  const dirty = name.trim() !== account.name || emailChanged;
+  const dirty = name.trim() !== account.name;
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setError('');
     if (!name.trim()) return setError('Enter your name.');
-    if (!isEmail(email)) return setError('Enter a valid email address.');
     setBusy(true);
     try {
-      const next = await updateProfile({ name, email, currentPassword: emailChanged ? current : undefined });
+      const next = await updateProfile({ name });
       setAccount(next);
-      setCurrent('');
       toast({ title: 'Profile saved' });
     } catch (e) {
       setError(e instanceof AccountError ? e.message : 'Could not save. Try again.');
@@ -88,16 +83,11 @@ function Details() {
         </div>
       </div>
       <Labeled label="Name">{(id) => <input id={id} className={INPUT} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoComplete="name" />}</Labeled>
-      <Labeled label="Email" hint="Password reset links are sent here.">
-        {(id) => <input id={id} type="email" className={INPUT} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />}
+      <Labeled label="Email" hint="Password reset links are sent here. It can't be changed.">
+        {(id) => <input id={id} className={INPUT} value={account.email} readOnly disabled />}
       </Labeled>
-      {emailChanged && (
-        <Labeled label="Current password" hint="Needed to change your email.">
-          {(id) => <input id={id} type="password" className={INPUT} value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />}
-        </Labeled>
-      )}
       <Problem text={error} />
-      <Button type="submit" variant="primary" disabled={busy || !dirty || (emailChanged && !current)}>
+      <Button type="submit" variant="primary" disabled={busy || !dirty}>
         {busy ? 'Saving…' : 'Save changes'}
       </Button>
     </form>

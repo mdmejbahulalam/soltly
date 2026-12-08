@@ -61,9 +61,8 @@ export async function fetchMe(): Promise<Me | null> {
 }
 
 export const signIn = (email: string, password: string) => call('POST', 'login', { email, password }, (v) => meSchema.parse(v));
-export const register = (input: { name: string; email: string; password: string }) => call('POST', 'register', input, messageOf);
-export const verifyEmail = (token: string) => call('POST', 'verify-email', { token }, (v) => meSchema.parse(v));
-export const resendVerification = (email: string) => call('POST', 'resend-verification', { email }, messageOf);
+export const register = (input: { name: string; email: string }) => call('POST', 'register', input, messageOf);
+export const verifyEmail = (token: string, password: string) => call('POST', 'verify-email', { token, password }, (v) => meSchema.parse(v));
 export const signOut = () => call('POST', 'logout', {}, (v) => meSchema.parse(v));
 export const forgotPassword = (email: string) => call('POST', 'forgot-password', { email }, messageOf);
 export const resetPassword = (token: string, password: string) => call('POST', 'reset-password', { token, password }, messageOf);

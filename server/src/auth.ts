@@ -332,7 +332,7 @@ export function authRoutes(): express.Router {
     void sendMail(
       user.email,
       'Confirm your email for Slotly',
-      `Hi ${user.name},\n\nConfirm your email address to finish creating your Slotly account. Open this link within 24 hours:\n\n${base}/verify-email?token=${token}\n\nIf you didn't sign up, ignore this email and nothing happens.`,
+      `Hi ${user.name},\n\nConfirm your email address and choose your password to finish creating your Slotly account. Open this link within 24 hours:\n\n${base}/verify-email?token=${token}\n\nIf you didn't sign up, ignore this email and nothing happens.`,
     );
   };
   const CHECK_EMAIL = { message: 'Check your email for a link to confirm your address, then sign in.' };
@@ -340,16 +340,14 @@ export function authRoutes(): express.Router {
   r.post('/register', async (req, res) => {
     if (!authRequired) return msg(res, 400, 'Accounts are not turned on for this server.');
     if (!mailConfigured && !logResetLinks) return msg(res, 503, 'Sign-up is not available yet: this server cannot send email.');
+    if (!OWNER_EMAIL) return msg(res, 503, 'Sign-up is not available yet: the server has no owner email set (SLOTLY_OWNER_EMAIL).');
     const ip = clientIp(req);
     if (registerIp.blocked(ip) || registerAll.blocked('all')) return msg(res, 429, 'Too many tries. Wait a while and try again.');
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = normEmail(body.email);
     const name = cleanName(body.name);
-    const password = text(body.password, 400);
     if (!name) return msg(res, 400, 'Enter your name.');
     if (email.length > 254 || !EMAIL.test(email)) return msg(res, 400, 'Enter a valid email address.');
-    const weak = passwordProblem(password, email);
-    if (weak) return msg(res, 400, weak);
     registerIp.hit(ip);
     registerAll.hit('all');
     try {
@@ -359,17 +357,17 @@ export function authRoutes(): express.Router {
         audit('register_existing', req, { userId: existing.id });
         return void res.status(201).json(CHECK_EMAIL);
       }
-      const hash = await hashPassword(password);
       const at = nowIso();
       let id: string;
       if (existing) {
-        // Still unconfirmed: the latest sign-up wins, so someone who typed the address first can't hold on to it.
+        // Still unconfirmed. No password exists yet, so there is nothing for a stranger to have planted.
         id = existing.id;
-        db.prepare('UPDATE users SET name = ?, pw_hash = ?, updated_at = ? WHERE id = ?').run(name, hash, at, id);
+        db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?').run(name, at, id);
       } else {
         id = `u_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
         // Read-only until the email is confirmed; the real role is decided then.
-        db.prepare('INSERT INTO users (id,email,name,role,pw_hash,created_at,updated_at,email_verified) VALUES (?,?,?,?,?,?,?,0)').run(id, email, name, 'viewer', hash, at, at);
+        // No usable password until the email link is opened and one is chosen there.
+        db.prepare('INSERT INTO users (id,email,name,role,pw_hash,created_at,updated_at,email_verified) VALUES (?,?,?,?,?,?,?,0)').run(id, email, name, 'viewer', `unset$${randomBytes(16).toString('hex')}`, at, at);
       }
       if (!verifyEmailSends.blocked(email)) {
         verifyEmailSends.hit(email);
@@ -383,11 +381,13 @@ export function authRoutes(): express.Router {
     }
   });
 
-  r.post('/verify-email', (req, res) => {
+  r.post('/verify-email', async (req, res) => {
     if (!authRequired) return msg(res, 400, 'Accounts are not turned on for this server.');
     const ip = clientIp(req);
     if (verifyIp.blocked(ip)) return msg(res, 429, 'Too many tries. Wait a few minutes and try again.');
-    const token = text((req.body as Record<string, unknown> | undefined)?.token, 100);
+    const vbody = (req.body ?? {}) as Record<string, unknown>;
+    const token = text(vbody.token, 100);
+    const chosen = text(vbody.password, 400);
     const row = token
       ? (db.prepare('SELECT user_id FROM email_verifications WHERE token_hash = ? AND expires_at > ?').get(sha256(token), Date.now()) as { user_id: string } | undefined)
       : undefined;
@@ -397,15 +397,24 @@ export function authRoutes(): express.Router {
     }
     const user = userById(row.user_id);
     if (!user) return msg(res, 400, 'This link is not valid any more.');
+    const weakPw = passwordProblem(chosen, user.email);
+    if (weakPw) return msg(res, 400, weakPw); // the link stays valid so they can try another password
     // Only now, with the inbox proven, can an account be the owner. Never a second one.
     const owners = (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND email_verified = 1").get() as { n: number }).n;
-    const wantsOwner = OWNER_EMAIL ? user.email === OWNER_EMAIL : true;
+    const wantsOwner = !!OWNER_EMAIL && user.email === OWNER_EMAIL;
     const role: Role = user.role === 'owner' || (wantsOwner && owners === 0) ? 'owner' : user.role === 'viewer' ? 'viewer' : user.role;
-    db.prepare('UPDATE users SET email_verified = 1, role = ?, updated_at = ? WHERE id = ?').run(role, nowIso(), user.id);
-    db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(user.id);
-    startSession(req, res, user.id);
-    audit('email_verified', req, { userId: user.id, role });
-    res.json({ authRequired, authenticated: true, hasUsers: true, user: { ...user, role } });
+    try {
+      const hash = await hashPassword(chosen);
+      db.prepare('UPDATE users SET email_verified = 1, pw_hash = ?, role = ?, updated_at = ? WHERE id = ?').run(hash, role, nowIso(), user.id);
+      db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(user.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+      startSession(req, res, user.id);
+      audit('email_verified', req, { userId: user.id, role });
+      res.json({ authRequired, authenticated: true, hasUsers: true, user: { ...user, role } });
+    } catch (error) {
+      if (error instanceof Busy) return busy(res);
+      throw error;
+    }
   });
 
   r.post('/resend-verification', (req, res) => {
@@ -435,15 +444,12 @@ export function authRoutes(): express.Router {
     try {
       const user = userByEmail(email);
       const ok = await verifyPassword(password, user?.pw_hash ?? (await getDummyHash()));
-      if (!user || !ok) {
+      if (!user || !ok || !user.email_verified) {
         loginIp.hit(ip);
         loginEmail.hit(email);
         loginAll.hit('all');
         audit('login_failed', req, { email: email.slice(0, 80) });
         return msg(res, 401, 'The email or password is not right.');
-      }
-      if (!user.email_verified) {
-        return void res.status(403).json({ message: 'Confirm your email first. We sent you a link when you signed up.', needsVerification: true });
       }
       loginEmail.clear(email);
       startSession(req, res, user.id);
@@ -535,7 +541,9 @@ export function authRoutes(): express.Router {
     const me = userOf(req)!;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = body.name === undefined ? me.name : cleanName(body.name);
-    const email = body.email === undefined ? me.email : normEmail(body.email);
+    // Changing the address would skip the confirmation link, so it is not offered. Name only.
+    if (body.email !== undefined && normEmail(body.email) !== me.email) return msg(res, 400, "Your email can't be changed here.");
+    const email = me.email;
     if (!name) return msg(res, 400, 'Enter your name.');
     if (email.length > 254 || !EMAIL.test(email)) return msg(res, 400, 'Enter a valid email address.');
     try {
