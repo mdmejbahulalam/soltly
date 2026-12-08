@@ -44,3 +44,10 @@ After you have a public address, set `FRONTEND_URL` to it and make sure the call
 - Sign-in attempts are rate limited and the session cookie is HttpOnly, SameSite=Lax and signed.
 - Back up the `/data` volume (`slotly.db` and `uploads/`).
 - The built-in media-folder feature (`MEDIA_FOLDER`) reads a folder on the server's disk; leave it unset online.
+
+## Railway notes
+
+- Railway sets `PORT` itself (8080). Point the domain at the port the app logs on start, not 8787.
+- Set `RAILWAY_RUN_UID=0` so the app can write to the volume (Railway mounts it as root).
+- Set `TRUST_PROXY=true`.
+- Auto deploy only works when the GitHub account linked to your Railway login can see the repo (Railway account page → Integrations). If the repo picker doesn't list it, add that account as a collaborator and make sure Railway App has access to the repo.
