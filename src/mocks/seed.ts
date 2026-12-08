@@ -50,7 +50,7 @@ export function makeChannels(): Channel[] {
 
 export function makeUsers(): User[] {
   return [
-    { id: 'u_ava', name: 'Ava Morgan', email: 'ava@slotly.example', role: 'owner' },
+    { id: 'u_ava', name: 'Ava Morgan', email: 'mdmejbahulalam@gmail.com', role: 'owner' },
     { id: 'u_ben', name: 'Ben Okafor', email: 'ben@slotly.example', role: 'editor' },
     { id: 'u_cam', name: 'Cam Reyes', email: 'cam@slotly.example', role: 'approver' },
     { id: 'u_dee', name: 'Dee Park', email: 'dee@slotly.example', role: 'viewer' },
