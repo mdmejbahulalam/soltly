@@ -339,8 +339,11 @@ export function authRoutes(): express.Router {
     registerIp.hit(ip); // a valid code still counts, so one address can't create accounts without limit
     if (userByEmail(email)) return msg(res, 409, 'There is already an account with that email. Sign in instead.');
     try {
+      // Never a second owner: once one exists, everyone else is an editor, whatever email they claim.
+      const owners = (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner'").get() as { n: number }).n;
       const count = (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
-      const role: Role = OWNER_EMAIL ? (email === OWNER_EMAIL ? 'owner' : 'editor') : count === 0 ? 'owner' : 'editor';
+      const wantsOwner = OWNER_EMAIL ? email === OWNER_EMAIL : count === 0;
+      const role: Role = wantsOwner && owners === 0 ? 'owner' : 'editor';
       const id = `u_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const at = nowIso();
       db.prepare('INSERT INTO users (id,email,name,role,pw_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(id, email, name, role, await hashPassword(password), at, at);
