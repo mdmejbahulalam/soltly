@@ -12,7 +12,9 @@ Slotly runs as **one container** (web app + API + the publisher that sends due p
 
 Optional: `YOUTUBE_PRIVACY` (private/unlisted/public), `YOUTUBE_AUTH_CONFIG_ID`, `FAL_KEY` (AI media), `SLOTLY_MCP_TOKEN` (Claude over MCP at `/mcp`).
 
-The container already sets `HOST=0.0.0.0`, `TRUST_PROXY=true`, `SLOTLY_DATA_DIR=/data` and serves the built web app.
+The container already sets `HOST=0.0.0.0`, `SLOTLY_DATA_DIR=/data` and serves the built web app.
+
+**`TRUST_PROXY=true`**: set it on hosts that put their own proxy in front (Railway, Render, Fly). It makes the secure cookie and the per-address login limit work. Do **not** set it if the container is reachable directly (for example plain `docker compose` with a published port), because clients could then fake their address.
 
 ## Run it with Docker
 
@@ -29,7 +31,7 @@ Put it behind https (a host's built-in TLS, Caddy, Cloudflare Tunnel...). The co
 
 - Deploy from this repo using the `Dockerfile`.
 - Attach a persistent disk/volume mounted at `/data`.
-- Set the environment variables above. Keep the instance count at 1.
+- Set the environment variables above, plus `TRUST_PROXY=true`. Keep the instance count at 1.
 - Health check path: `/api/health`.
 
 ## Composio / OAuth

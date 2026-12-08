@@ -74,6 +74,10 @@ export const requireAuth: RequestHandler = (req: Request, res: Response, next: N
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_TRIES = 8;
+const MAX_TRACKED = 5000;
+// Guesses from all addresses together, so rotating addresses (or a spoofed header) can't enable unlimited tries.
+const GLOBAL_MAX = 60;
+let globalFails = { count: 0, resetAt: 0 };
 
 export function authRoutes(): express.Router {
   const r = express.Router();
@@ -85,8 +89,13 @@ export function authRoutes(): express.Router {
 
   r.post('/login', express.json({ limit: '4kb' }), (req: Request, res: Response) => {
     if (!authRequired) return void res.json({ authRequired, authenticated: true });
-    const key = req.ip ?? 'unknown';
+    const key = req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const now = Date.now();
+    if (globalFails.resetAt <= now) globalFails = { count: 0, resetAt: now + WINDOW_MS };
+    if (globalFails.count >= GLOBAL_MAX) {
+      res.status(429).json({ message: 'Too many tries. Wait a few minutes and try again.' });
+      return;
+    }
     const slot = attempts.get(key);
     if (slot && slot.resetAt > now && slot.count >= MAX_TRIES) {
       res.status(429).json({ message: 'Too many tries. Wait a few minutes and try again.' });
@@ -94,6 +103,8 @@ export function authRoutes(): express.Router {
     }
     const given = String((req.body as { password?: unknown } | undefined)?.password ?? '');
     if (!safeEqual(given, password)) {
+      globalFails.count += 1;
+      if (attempts.size >= MAX_TRACKED) attempts.clear();
       attempts.set(key, slot && slot.resetAt > now ? { ...slot, count: slot.count + 1 } : { count: 1, resetAt: now + WINDOW_MS });
       res.status(401).json({ message: 'That password is not right.' });
       return;
