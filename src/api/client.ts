@@ -63,6 +63,11 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
       ...init?.headers,
     },
   });
+  // The sign-in expired (or the server was restarted with a new password): reload to show the login page.
+  if (response.status === 401 && !path.startsWith('/api/auth/')) {
+    window.location.reload();
+    throw new ApiError('Sign in to continue.', 401);
+  }
   if (!response.ok) {
     let message = `Request to ${path} failed (${response.status})`;
     try {
@@ -722,6 +727,51 @@ export function useSaveFacebookPages() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['channels'] });
       void queryClient.invalidateQueries({ queryKey: ['facebook-pages'] });
+    },
+  });
+}
+
+// ---- AI image and video generation ------------------------------------------
+
+export type AiKind = 'image' | 'video';
+export type AiAspect = '1:1' | '16:9' | '9:16';
+
+const aiStatusSchema = z.object({ enabled: z.boolean() });
+const aiStartSchema = z.object({ id: z.string() });
+const aiJobSchema = z.object({
+  status: z.enum(['running', 'done', 'failed']),
+  error: z.string().optional(),
+  media: mediaAssetSchema.optional(),
+});
+
+export const useAiStatus = () =>
+  useQuery({
+    queryKey: ['ai-status'],
+    queryFn: () => request('/api/ai/status', aiStatusSchema),
+    retry: false,
+    staleTime: 30_000,
+  });
+
+/** Starts a generation and waits for it. Resolves with the new library asset. */
+export function useGenerateMedia() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { kind: AiKind; prompt: string; aspect: AiAspect }): Promise<MediaAsset> => {
+      const { id } = await request('/api/ai/generate', aiStartSchema, { method: 'POST', body: JSON.stringify(input) });
+      const give = Date.now() + 13 * 60_000;
+      while (Date.now() < give) {
+        await new Promise((r) => setTimeout(r, input.kind === 'image' ? 2000 : 5000));
+        const job = await request(`/api/ai/jobs/${id}`, aiJobSchema);
+        if (job.status === 'failed') throw new ApiError(job.error ?? 'Generation failed.', 502);
+        if (job.status === 'done' && job.media) return job.media;
+      }
+      throw new ApiError('This is taking too long. Check the media library in a minute.', 504);
+    },
+    onSuccess: (asset: MediaAsset) => {
+      queryClient.setQueryData<MediaAsset[]>(['media'], (old) =>
+        old ? [...old.filter((m) => m.id !== asset.id), asset] : [asset],
+      );
+      void queryClient.invalidateQueries({ queryKey: ['media-folders'] });
     },
   });
 }

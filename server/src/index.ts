@@ -4,13 +4,33 @@ import { config } from './config.js';
 import { avatarSource, disconnect, listChannels, ownedAccount, startConnect } from './composio.js';
 import { availablePages, choosePages, deselectPage, splitChannelId } from './facebookPages.js';
 import { analyticsRoutes } from './analytics.js';
+import { authRequired, authRoutes, requireAuth } from './auth.js';
 import { claudeSetup, mcpRoutes, serveMcpHttps } from './mcp.js';
 import { apiRoutes } from './routes.js';
 import { startWorker } from './worker.js';
 import { isSupportedPlatform, platformForToolkit } from './platforms.js';
 
+const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.host);
+if (!loopback && !authRequired) {
+  console.error(`Refusing to listen on ${config.host} without a password. Set SLOTLY_PASSWORD (10+ characters) in the environment.`);
+  process.exit(1);
+}
+
 const app = express();
 app.disable('x-powered-by');
+// Behind a host's proxy (Render, Fly, Railway, Caddy...) the real client address and https come from it.
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+app.use('/api/auth', authRoutes());
+app.use('/api', requireAuth);
 app.use('/api/channels', express.json({ limit: '100kb' }));
 
 /** Wraps async handlers so a Composio failure becomes a clean JSON error, never a stack trace. */
@@ -29,7 +49,13 @@ if (mcpToken) app.use('/mcp', mcpRoutes(mcpToken, config.port));
 // The Settings screen reads the connection details here. Pages on other sites are refused, so they can't read the token.
 app.get('/api/claude', (req, res) => {
   const origin = req.header('origin');
-  if (origin && new URL(origin).host !== req.header('host')) {
+  let sameSite = true;
+  try {
+    sameSite = !origin || new URL(origin).host === req.header('host');
+  } catch {
+    sameSite = false;
+  }
+  if (!sameSite) {
     res.status(403).json({ message: 'Not allowed.' });
     return;
   }
@@ -157,19 +183,46 @@ app.delete(
   }),
 );
 
-// The desktop app serves the built web app from here too, so one local address does everything.
+// The built web app is served from here too, so one address does everything.
 const staticDir = process.env.SLOTLY_STATIC_DIR;
 if (staticDir) {
-  app.use(express.static(staticDir));
+  app.use('/assets', express.static(join(staticDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
+  app.use(express.static(staticDir, { maxAge: '5m', index: false }));
   app.use((req, res, next) => {
-    if (req.method === 'GET' && !req.path.startsWith('/api/')) res.sendFile(join(staticDir, 'index.html'));
-    else next();
+    if (req.method === 'GET' && !req.path.startsWith('/api/') && !req.path.startsWith('/mcp')) {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(join(staticDir, 'index.html'));
+    } else next();
   });
 }
 
-// Bind to localhost only: there is no sign-in yet, so this must not be reachable from the network.
-app.listen(config.port, '127.0.0.1', () => {
-  console.log(`Slotly server on http://127.0.0.1:${config.port}`);
-  startWorker();
-  if (mcpToken) void serveMcpHttps(mcpToken, config.port, config.port + 1);
+app.use('/api', (_req, res) => {
+  res.status(404).json({ message: 'Not found.' });
 });
+
+// Last resort: bad JSON, oversized bodies and unexpected errors answer in JSON, never a stack trace.
+app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(error);
+  const status = typeof (error as { status?: unknown })?.status === 'number' ? (error as { status: number }).status : 500;
+  if (status >= 500) console.error(`${req.method} ${req.path} crashed:`, error instanceof Error ? error.message : error);
+  const message = status === 413 ? 'That is too large.' : status === 400 ? 'The request was not valid.' : 'Something went wrong on the server.';
+  res.status(status >= 400 && status < 600 ? status : 500).json({ message });
+});
+
+// Localhost only unless HOST says otherwise (and then a password is required, checked above).
+const server = app.listen(config.port, config.host, () => {
+  console.log(`Slotly server on http://${config.host}:${config.port}${authRequired ? ' (password protected)' : ''}`);
+  startWorker();
+  // The https copy of the MCP endpoint uses a local certificate, so it only exists for the desktop/local setup.
+  if (mcpToken && loopback) void serveMcpHttps(mcpToken, config.port, config.port + 1);
+});
+server.requestTimeout = 0; // large uploads can take minutes
+server.headersTimeout = 30_000;
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    console.log(`${signal}: shutting down.`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5_000).unref();
+  });
+}

@@ -102,7 +102,13 @@ export async function planBulk(csv: string): Promise<{ rows: BulkRow[]; problems
 
     const channelIds: string[] = [];
     for (const name of list(cells[iChannels] ?? '')) {
-      const hits = connected.filter((c) => c.handle.toLowerCase() === name.toLowerCase());
+      const lower = name.toLowerCase();
+      const hits = connected.filter((c) => c.id.toLowerCase() === lower || `${c.platform}:${c.handle}`.toLowerCase() === lower || c.handle.toLowerCase() === lower);
+      const exact = hits.filter((c) => c.id.toLowerCase() === lower || `${c.platform}:${c.handle}`.toLowerCase() === lower);
+      if (exact.length === 1) {
+        channelIds.push(exact[0].id);
+        continue;
+      }
       const byPlatform = hits.length ? hits : connected.filter((c) => c.platform === name.toLowerCase());
       if (byPlatform.length === 0) errors.push(`Channel "${name}" is not connected.`);
       else if (byPlatform.length > 1) errors.push(`"${name}" matches ${byPlatform.length} channels. Use the channel name.`);

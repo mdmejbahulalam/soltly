@@ -21,12 +21,15 @@ import {
 } from './db.js';
 import { ignoreLocal, localPath, scanLocalMedia } from './localMedia.js';
 import { createBulk, planBulk } from './bulk.js';
+import { authRequired } from './auth.js';
+import { aiStatus, getJob, startGeneration, type AiAspect, type AiKind } from './aiGen.js';
 
 type Role = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
 type Action = 'create' | 'schedule' | 'review' | 'comment' | 'manage';
 
-// The same table as src/lib/permissions.ts. There is no sign-in yet, so the role arrives in a
-// header; that is fine while the server only listens on localhost, and must change before it doesn't.
+// The same table as src/lib/permissions.ts. On a server with a password (SLOTLY_PASSWORD) everyone who
+// signs in is the owner and the role header is ignored. Without one, the server only listens on
+// localhost and trusts the header, which is what the desktop app and the role switcher use.
 const ALLOWED: Record<Action, Role[]> = {
   create: ['owner', 'admin', 'editor'],
   schedule: ['owner', 'admin', 'editor'],
@@ -37,6 +40,7 @@ const ALLOWED: Record<Action, Role[]> = {
 const ROLES: Role[] = ['owner', 'admin', 'editor', 'approver', 'viewer'];
 
 function who(req: Request): { id: string; role: Role } {
+  if (authRequired) return { id: String(req.header('X-User-Id') ?? 'owner').slice(0, 80), role: 'owner' };
   const header = String(req.header('X-User-Role') ?? '');
   const role = (ROLES as string[]).includes(header) ? (header as Role) : 'viewer';
   return { id: String(req.header('X-User-Id') ?? 'unknown'), role };
@@ -45,20 +49,23 @@ const can = (role: Role, action: Action) => ALLOWED[action].includes(role);
 const fail = (res: Response, status: number, message: string) => void res.status(status).json({ message });
 
 const nowIso = () => new Date().toISOString();
+const STATUSES = ['draft', 'needs_approval', 'approved', 'scheduled', 'publishing', 'published', 'failed'];
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === 'string' && x.length <= 200);
+const isIso = (v: unknown) => v === null || (typeof v === 'string' && !Number.isNaN(Date.parse(v)));
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 function applyPatch(post: PostRow, patch: Record<string, unknown>): PostRow {
   const next: PostRow = { ...post, updatedAt: nowIso() };
-  if (typeof patch.caption === 'string') next.caption = patch.caption;
-  if (Array.isArray(patch.channelIds)) next.channelIds = patch.channelIds as string[];
-  if (Array.isArray(patch.mediaIds)) next.mediaIds = patch.mediaIds as string[];
-  if (Array.isArray(patch.variants)) next.variants = patch.variants as PostRow['variants'];
-  if (typeof patch.status === 'string') {
+  if (typeof patch.caption === 'string') next.caption = patch.caption.slice(0, 20_000);
+  if (isStrings(patch.channelIds)) next.channelIds = patch.channelIds;
+  if (isStrings(patch.mediaIds)) next.mediaIds = patch.mediaIds;
+  if (Array.isArray(patch.variants) && patch.variants.length <= 200) next.variants = patch.variants as PostRow['variants'];
+  if (typeof patch.status === 'string' && STATUSES.includes(patch.status)) {
     next.status = patch.status;
     if (patch.status !== 'needs_approval') next.submittedAt = undefined;
     else if (post.status !== 'needs_approval') next.submittedAt = nowIso();
   }
-  if (patch.scheduledAt !== undefined) next.scheduledAt = (patch.scheduledAt as string | null) ?? undefined;
+  if (patch.scheduledAt !== undefined && isIso(patch.scheduledAt)) next.scheduledAt = (patch.scheduledAt as string | null) ?? undefined;
   if (patch.queueSlotId !== undefined) next.queueSlotId = (patch.queueSlotId as string | null) ?? undefined;
   if (patch.approverId !== undefined) next.approverId = (patch.approverId as string | null) ?? undefined;
   if (patch.submittedAt !== undefined) next.submittedAt = (patch.submittedAt as string | null) ?? undefined;
@@ -95,6 +102,28 @@ export function apiRoutes(): express.Router {
     }
   });
 
+  // ---- AI image and video generation ----
+  r.get('/ai/status', (_req, res) => void res.json(aiStatus()));
+
+  r.post('/ai/generate', json, (req, res) => {
+    if (!can(who(req).role, 'create')) return fail(res, 403, "Your role can't generate media.");
+    if (!aiStatus().enabled) return fail(res, 400, 'Add your AI key in Settings first.');
+    const b = (req.body ?? {}) as { kind?: string; prompt?: string; aspect?: string };
+    const kind = b.kind === 'video' ? 'video' : b.kind === 'image' ? 'image' : undefined;
+    const prompt = (b.prompt ?? '').trim();
+    if (!kind) return fail(res, 400, 'Choose image or video.');
+    if (prompt.length < 3 || prompt.length > 2000) return fail(res, 400, 'Describe what to make, in 3 to 2000 characters.');
+    const aspect = (['1:1', '16:9', '9:16'].includes(String(b.aspect)) ? b.aspect : '1:1') as AiAspect;
+    const job = startGeneration({ kind: kind as AiKind, prompt, aspect });
+    res.status(202).json({ id: job.id, status: job.status });
+  });
+
+  r.get('/ai/jobs/:id', (req, res) => {
+    const job = getJob(String(req.params.id));
+    if (!job) return fail(res, 404, 'That job is no longer here.');
+    res.json({ id: job.id, status: job.status, error: job.error, media: job.mediaId ? getMedia(job.mediaId) : undefined });
+  });
+
   // ---- Posts ----
   r.get('/posts',(_req, res) => void res.json(allPosts()));
 
@@ -107,9 +136,14 @@ export function apiRoutes(): express.Router {
     if (existing) return void res.json(existing);
     const now = nowIso();
     const status = b.status ?? 'draft';
+    if (!STATUSES.includes(status)) return fail(res, 400, 'Unknown post status.');
+    if (status === 'publishing' || status === 'published') return fail(res, 403, 'Only the publisher sets that status.');
+    if (status === 'scheduled' && !can(user.role, 'schedule')) return fail(res, 403, "Your role can't schedule posts.");
+    if ((b.channelIds !== undefined && !isStrings(b.channelIds)) || (b.mediaIds !== undefined && !isStrings(b.mediaIds))) return fail(res, 400, 'Channels and media must be lists of ids.');
+    if (b.scheduledAt !== undefined && !isIso(b.scheduledAt)) return fail(res, 400, 'Choose a valid time.');
     const post: PostRow = {
       id,
-      caption: b.caption ?? '',
+      caption: typeof b.caption === 'string' ? b.caption.slice(0, 20_000) : '',
       mediaIds: b.mediaIds ?? [],
       channelIds: b.channelIds ?? [],
       variants: b.variants ?? [],
@@ -279,7 +313,7 @@ export function apiRoutes(): express.Router {
   r.post('/media', json, (req, res) => {
     if (!can(who(req).role, 'create')) return fail(res, 403, "Your role can't upload media.");
     const b = (req.body ?? {}) as Partial<MediaRow>;
-    if (!b.url || !b.name || !b.type) return fail(res, 400, 'A name, type and file are required.');
+    if (typeof b.url !== 'string' || typeof b.name !== 'string' || (b.type !== 'image' && b.type !== 'video')) return fail(res, 400, 'A name, type and file are required.');
     if (b.id && getMedia(b.id)) return void res.json(getMedia(b.id));
     // Only files this server stored may be published. A blob: or external URL can't be.
     if (!b.url.startsWith('/api/uploads/') && !/^https?:\/\//.test(b.url)) return fail(res, 400, 'Upload the file first.');
@@ -308,10 +342,10 @@ export function apiRoutes(): express.Router {
     const asset = getMedia(String(req.params.id));
     if (!asset) return fail(res, 404, 'Media not found.');
     const p = (req.body ?? {}) as { name?: string; altText?: string | null; folder?: string; tags?: string[] };
-    if (p.name !== undefined) asset.name = p.name.trim() || asset.name;
+    if (typeof p.name === 'string') asset.name = p.name.trim().slice(0, 200) || asset.name;
     if (p.altText !== undefined) asset.altText = p.altText?.trim() || undefined;
-    if (p.folder !== undefined) asset.folder = p.folder;
-    if (p.tags !== undefined) asset.tags = p.tags;
+    if (typeof p.folder === 'string' && p.folder.trim()) asset.folder = p.folder.trim().slice(0, 120);
+    if (isStrings(p.tags)) asset.tags = p.tags;
     addFolder(asset.folder);
     saveMedia(asset);
     res.json(getMedia(asset.id));

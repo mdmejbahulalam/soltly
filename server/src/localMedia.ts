@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, statSync } from 'node:fs';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { addFolder, db, deleteMedia, getMedia, saveMedia, type MediaRow } from './db.js';
 import { config } from './config.js';
 
@@ -43,9 +43,13 @@ export function scanLocalMedia(force = false): void {
   const known = new Map(
     (db.prepare('SELECT id, ignored FROM local_files').all() as unknown as { id: string; ignored: number }[]).map((r) => [r.id, r.ignored === 1]),
   );
+  const byPath = new Map(
+    (db.prepare('SELECT id, path FROM local_files').all() as unknown as { id: string; path: string }[]).map((r) => [resolve(r.path).toLowerCase(), r.id]),
+  );
   for (const file of files) {
     const rel = relative(localRoot, file);
-    const id = `local_${createHash('sha1').update(rel.toLowerCase()).digest('hex').slice(0, 16)}`;
+    // A file moved by archivePosted keeps the id it already had.
+    const id = byPath.get(resolve(file).toLowerCase()) ?? `local_${createHash('sha1').update(rel.toLowerCase()).digest('hex').slice(0, 16)}`;
     seen.add(id);
     if (known.get(id) === true) continue;
     db.prepare('INSERT INTO local_files (id, path) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET path = excluded.path').run(id, file);
@@ -96,4 +100,36 @@ export function localIndex(): { id: string; rel: string }[] {
   if (!localRoot) return [];
   const rows = db.prepare('SELECT id, path FROM local_files WHERE ignored = 0').all() as unknown as { id: string; path: string }[];
   return rows.map((r) => ({ id: r.id, rel: relative(localRoot, r.path).split(sep).join('/') }));
+}
+
+const POSTED_DIR = 'posted';
+
+/** After a post goes live, moves each of its local files into a "posted" folder next to it (created on first use). */
+export function archivePosted(mediaIds: string[]): void {
+  if (!localRoot) return;
+  for (const id of new Set(mediaIds)) {
+    try {
+      const row = db.prepare('SELECT path FROM local_files WHERE id = ? AND ignored = 0').get(id) as unknown as { path: string } | undefined;
+      const from = row && resolve(row.path);
+      if (!from || !from.startsWith(localRoot + sep) || !existsSync(from)) continue;
+      if (basename(dirname(from)).toLowerCase() === POSTED_DIR) continue;
+      const dir = join(dirname(from), POSTED_DIR);
+      mkdirSync(dir, { recursive: true });
+      let to = join(dir, basename(from));
+      for (let n = 2; existsSync(to); n++) to = join(dir, `${basename(from, extname(from))} (${n})${extname(from)}`);
+      renameSync(from, to);
+      db.prepare('UPDATE local_files SET path = ? WHERE id = ?').run(to, id);
+      const media = getMedia(id);
+      if (media) {
+        const folder = relative(localRoot, dirname(to)).split(sep).join(' / ');
+        addFolder(folder);
+        saveMedia({ ...media, folder });
+      }
+      // Its companion .txt (title/description) moves too.
+      const note = join(dirname(from), `${basename(from, extname(from))}.txt`);
+      if (existsSync(note) && !existsSync(join(dir, basename(note)))) renameSync(note, join(dir, basename(note)));
+    } catch (error) {
+      console.error('Could not move a posted file:', error instanceof Error ? error.message : error);
+    }
+  }
 }

@@ -44,6 +44,15 @@ function writeSettings(next) {
   fs.writeFileSync(settingsFile(), JSON.stringify(next, null, 2));
 }
 
+function aiKey(settings) {
+  if (!settings.aiKeyEnc || !safeStorage.isEncryptionAvailable()) return '';
+  try {
+    return safeStorage.decryptString(Buffer.from(settings.aiKeyEnc, 'base64'));
+  } catch {
+    return '';
+  }
+}
+
 function apiKey(settings) {
   if (!settings.apiKeyEnc || !safeStorage.isEncryptionAvailable()) return '';
   try {
@@ -120,6 +129,7 @@ async function startServer() {
     YOUTUBE_PRIVACY: settings.youtubePrivacy || 'private',
     SLOTLY_MCP_TOKEN: mcpToken(),
   };
+  if (aiKey(settings)) env.FAL_KEY = aiKey(settings);
   if (settings.mediaFolder) env.MEDIA_FOLDER = settings.mediaFolder;
   if (settings.youtubeAuthConfigId) env.YOUTUBE_AUTH_CONFIG_ID = settings.youtubeAuthConfigId;
 
@@ -264,6 +274,7 @@ ipcMain.handle('settings:get', (event) => {
   const s = readSettings();
   return {
     hasKey: Boolean(apiKey(s)),
+    hasAiKey: Boolean(aiKey(s)),
     mediaFolder: s.mediaFolder || '',
     youtubePrivacy: s.youtubePrivacy || 'private',
     youtubeAuthConfigId: s.youtubeAuthConfigId || '',
@@ -316,6 +327,8 @@ ipcMain.handle('settings:save', async (event, input) => {
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, message: "Windows can't encrypt the key on this account, so it was not saved." };
     next.apiKeyEnc = safeStorage.encryptString(key).toString('base64');
   }
+  const ai = typeof input.aiKey === 'string' ? input.aiKey.trim() : '';
+  if (ai && safeStorage.isEncryptionAvailable()) next.aiKeyEnc = safeStorage.encryptString(ai).toString('base64');
   if (!apiKey(next)) return { ok: false, message: 'Enter your Composio API key to continue.' };
   next.mediaFolder = typeof input.mediaFolder === 'string' ? input.mediaFolder.trim() : '';
   next.youtubePrivacy = ['public', 'unlisted'].includes(input.youtubePrivacy) ? input.youtubePrivacy : 'private';

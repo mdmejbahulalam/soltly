@@ -30,6 +30,7 @@ import { useSession } from '@/store/session';
 import { toast } from '@/store/toasts';
 import { useUI } from '@/store/ui';
 import { MediaDetail } from './MediaDetail';
+import { GeneratePanel } from './GeneratePanel';
 import { MediaTile } from './MediaTile';
 import { readMediaFile } from './readFile';
 import { UploadDropzone } from './UploadDropzone';
@@ -202,6 +203,8 @@ export default function MediaPage() {
             </p>
           )}
         </div>
+
+        <GeneratePanel disabled={!canEdit} />
 
         <div className="mt-5 grid items-start gap-5 lg:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Folders" className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">

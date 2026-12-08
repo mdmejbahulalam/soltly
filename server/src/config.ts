@@ -12,6 +12,8 @@ function required(name: string): string {
 export const config = {
   composioApiKey: required('COMPOSIO_API_KEY'),
   port: Number(process.env.PORT ?? 8787),
+  /** 127.0.0.1 keeps the server private to this PC. Use 0.0.0.0 on a host, together with SLOTLY_PASSWORD. */
+  host: process.env.HOST?.trim() || '127.0.0.1',
   /** Where the web app runs. Used for the OAuth callback and to send people back after connecting. */
   frontendUrl: (process.env.FRONTEND_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
   /**

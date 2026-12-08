@@ -4,6 +4,10 @@ React + TypeScript + Vite + Tailwind CSS v4 front end with a mock API (MSW). "Sl
 
 Design and build specs: [design-prompt.md](design-prompt.md), [build-prompt-react-tailwind.md](build-prompt-react-tailwind.md).
 
+## Publishing online
+
+See [DEPLOY.md](DEPLOY.md): a Dockerfile, a password sign-in and the settings a public server needs.
+
 ## Run
 
 ```powershell

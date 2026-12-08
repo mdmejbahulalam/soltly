@@ -58,6 +58,10 @@
   <input id="authcfg" type="text" spellcheck="false" placeholder="ac_…" />
   <p class="hint">Your own Google app in Composio, so uploads use your quota.</p>
 
+  <label for="falkey">AI image and video key (optional)</label>
+  <input id="falkey" type="password" spellcheck="false" autocomplete="off" placeholder="fal.ai API key" />
+  <p class="hint" id="falHint">Turns on Generate with AI in the Media page. Get a key at fal.ai. Stored encrypted on this PC.</p>
+
   <label class="check"><input id="startup" type="checkbox" /> Start Slotly when I sign in to Windows</label>
 
   <h2>Connect Claude</h2>
@@ -87,6 +91,7 @@
     $('startup').checked = s.startWithWindows;
     $('where').textContent = 'Data: ' + s.dataFolder;
     if (s.hasKey) { $('key').placeholder = 'A key is saved. Leave blank to keep it.'; $('keyHint').textContent = 'Paste a new key only if you want to replace the saved one.'; }
+    if (s.hasAiKey) { $('falkey').placeholder = 'A key is saved. Leave blank to keep it.'; }
     if (!s.encryptionAvailable) show("Windows can't encrypt secrets on this account, so a key can't be saved.");
   });
   let mcp = null;
@@ -101,7 +106,7 @@
     $('save').disabled = true; show('Starting…', true);
     const r = await window.slotly.save({
       apiKey: $('key').value, mediaFolder: $('folder').value, youtubePrivacy: $('privacy').value,
-      youtubeAuthConfigId: $('authcfg').value, startWithWindows: $('startup').checked,
+      youtubeAuthConfigId: $('authcfg').value, aiKey: $('falkey').value, startWithWindows: $('startup').checked,
     });
     $('save').disabled = false;
     show(r.ok ? 'Saved. Opening Slotly…' : r.message, r.ok);

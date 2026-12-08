@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { UPLOAD_DIR, db, getMedia, getPost, savePost, type PostRow } from './db.js';
 import { splitChannelId } from './facebookPages.js';
 import { platformForToolkit } from './platforms.js';
-import { localPath } from './localMedia.js';
+import { archivePosted, localPath } from './localMedia.js';
 import { readFileSync } from 'node:fs';
 
 const TICK_MS = 15_000;
@@ -253,8 +253,22 @@ async function publishPost(post: PostRow): Promise<void> {
       problems.push(message);
     }
   }
-  if (problems.length === 0) finish(post, 'published');
-  else finish(post, 'failed', problems.join(' '));
+  if (problems.length === 0) {
+    finish(post, 'published');
+    archiveIfUnused(post);
+  } else finish(post, 'failed', problems.join(' '));
+}
+
+/** Files go to "posted" only once no other unpublished post still needs them. */
+function archiveIfUnused(post: PostRow): void {
+  const mine = new Set([...post.mediaIds, ...post.variants.flatMap((v) => v.mediaIds ?? [])]);
+  const needed = new Set<string>();
+  for (const row of db.prepare('SELECT body FROM posts WHERE id != ?').all(post.id)) {
+    const other = JSON.parse(String(row.body)) as PostRow;
+    if (other.status === 'published') continue;
+    for (const id of [...other.mediaIds, ...other.variants.flatMap((v) => v.mediaIds ?? [])]) needed.add(id);
+  }
+  archivePosted([...mine].filter((id) => !needed.has(id)));
 }
 
 let busy = false;
@@ -263,7 +277,7 @@ export async function tick(): Promise<void> {
   busy = true;
   try {
     const due = db
-      .prepare(`SELECT id FROM posts WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 5`)
+      .prepare(`SELECT id FROM posts WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND datetime(scheduled_at) <= datetime(?) ORDER BY datetime(scheduled_at) LIMIT 5`)
       .all(new Date().toISOString());
     for (const row of due) {
       const post = claim(String(row.id));

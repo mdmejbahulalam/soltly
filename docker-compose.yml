@@ -1,0 +1,18 @@
+services:
+  slotly:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:?set COMPOSIO_API_KEY}
+      SLOTLY_PASSWORD: ${SLOTLY_PASSWORD:?set SLOTLY_PASSWORD (10+ characters)}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8787}
+      YOUTUBE_PRIVACY: ${YOUTUBE_PRIVACY:-private}
+      YOUTUBE_AUTH_CONFIG_ID: ${YOUTUBE_AUTH_CONFIG_ID:-}
+      FAL_KEY: ${FAL_KEY:-}
+      SLOTLY_MCP_TOKEN: ${SLOTLY_MCP_TOKEN:-}
+    volumes:
+      - slotly-data:/data
+volumes:
+  slotly-data:

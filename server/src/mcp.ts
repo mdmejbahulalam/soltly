@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import selfsigned from 'selfsigned';
 import { DATA_DIR } from './db.js';
+import { INTERNAL_KEY } from './auth.js';
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -22,7 +23,7 @@ function build(port: number): McpServer {
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(base + path, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-User-Role': 'owner', 'X-User-Id': 'claude' },
+      headers: { 'Content-Type': 'application/json', 'X-User-Role': 'owner', 'X-User-Id': 'claude', 'X-Slotly-Internal': INTERNAL_KEY },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
